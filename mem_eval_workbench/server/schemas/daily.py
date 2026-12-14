@@ -49,8 +49,8 @@ class RoutinePlanSaveRequest(BaseModel):
     sut_repo: str = ""
     sut_ref: str = ""
     sut_mr: str = ""
-    update_kit: bool = True
-    update_competitors: bool = True
+    update_kit: bool = False
+    update_competitors: bool = False
 
 
 class ResolveRefRequest(BaseModel):

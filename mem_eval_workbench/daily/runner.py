@@ -16,7 +16,10 @@ from typing import Any
 
 from mem_eval.common.atomic_io import ensure_readable_dir
 from mem_eval.storage.profile_yaml import read_snapshot, write_once
-from mem_eval_workbench.daily.retention import prune_reports_root
+from mem_eval_workbench.daily.retention import (
+    prune_canonical_worker_logs,
+    prune_reports_root,
+)
 from mem_eval_workbench.daily.runner_deadlines import (
     DeadlineConfig,
     DeadlineWindow,
@@ -71,6 +74,8 @@ class DailyRunOptions:
     timebox_grace_seconds: float | None = None
     keep_backend_data: bool | None = None
     prune_keep_days: int | None = None
+    weekly_prune_keep_days: int | None = None
+    worker_log_keep_days: int | None = None
     executor: ExecutorFn = default_subprocess_exec
 
 
@@ -319,6 +324,37 @@ def _run_single_target_in_suite(
     return state.interrupted or (rc != 0 and opts.fail_fast)
 
 
+def _run_post_suite_pruning(
+    reports_root: Path,
+    opts: DailyRunOptions,
+    result_summary: dict[str, Any],
+) -> None:
+    as_of = opts.run_date[:10]
+    if opts.worker_log_keep_days is not None and opts.worker_log_keep_days >= 1:
+        try:
+            result_summary["worker_log_prune"] = prune_canonical_worker_logs(
+                reports_root,
+                keep_days=opts.worker_log_keep_days,
+                weekly_keep_days=opts.weekly_prune_keep_days,
+                apply=True,
+                as_of=as_of,
+            )
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            result_summary["worker_log_prune"] = {"error": f"{type(exc).__name__}: {exc}"}
+    if opts.prune_keep_days is not None and opts.prune_keep_days >= 1:
+        try:
+            result_summary["retention_prune"] = prune_reports_root(
+                reports_root,
+                keep_days=opts.prune_keep_days,
+                weekly_keep_days=opts.weekly_prune_keep_days,
+                apply=True,
+                as_of=as_of,
+                acquire_lock=False,
+            )
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            result_summary["retention_prune"] = {"error": f"{type(exc).__name__}: {exc}"}
+
+
 def run_daily_suite(
     suite: SuiteConfig,
     *,
@@ -412,20 +448,8 @@ def run_daily_suite(
         final_code = (
             1 if state.any_failed else (3 if (state.any_time_boxed or state.interrupted) else 0)
         )
-        can_prune = (
-            not state.interrupted and opts.prune_keep_days is not None and opts.prune_keep_days >= 1
-        )
-        if can_prune and opts.prune_keep_days is not None:
-            try:
-                result_summary["retention_prune"] = prune_reports_root(
-                    reports_root,
-                    keep_days=opts.prune_keep_days,
-                    apply=True,
-                    as_of=opts.run_date[:10],
-                    acquire_lock=False,
-                )
-            except (Exception, SystemExit) as exc:  # noqa: BLE001
-                result_summary["retention_prune"] = {"error": f"{type(exc).__name__}: {exc}"}
+        if not state.interrupted:
+            _run_post_suite_pruning(reports_root, opts, result_summary)
         return final_code, result_summary
 
 

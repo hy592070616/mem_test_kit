@@ -31,6 +31,7 @@ from mem_eval_workbench.daily.retention_backend import (
     parse_date_dir,
     resolve_as_of,
 )
+from mem_eval_workbench.daily.routine_origin import PLAN_WEEKLY, batch_origin
 
 PRUNED_MANIFEST_NAME = "pruned-manifest.json"
 
@@ -64,6 +65,7 @@ class PruneOptions:
     """Configuration options controlling ``prune_reports_root``."""
 
     keep_days: int = 7
+    weekly_keep_days: int | None = None
     apply: bool = False
     as_of: str | date | None = None
     skip_backend: bool = False
@@ -71,6 +73,29 @@ class PruneOptions:
     include_unreported: bool = False
     acquire_lock: bool = True
     backend_factory: Callable[[Any], Any] | None = None
+
+
+def _validate_keep_days(value: Any, *, name: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be an integer >= 1, got {value!r}")
+
+
+def _is_weekly_batch_dir(date_dir: Path) -> bool:
+    meta_path = date_dir / ".console-suite" / "suite.json"
+    if not meta_path.is_file():
+        return False
+    try:
+        doc = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    plan, _ = batch_origin(doc if isinstance(doc, dict) else None)
+    return plan == PLAN_WEEKLY
+
+
+def _effective_keep_days(date_dir: Path, *, daily_keep: int, weekly_keep: int | None) -> int:
+    if weekly_keep is not None and _is_weekly_batch_dir(date_dir):
+        return weekly_keep
+    return daily_keep
 
 
 @dataclass(frozen=True)
@@ -245,7 +270,12 @@ def _prune_date_dir(date_dir: Path, ctx: _PruneContext) -> None:
     parsed_date = parse_date_dir(date_dir.name)
     if parsed_date is None:
         return
-    if (ctx.as_of_date - parsed_date).days < ctx.opts.keep_days:
+    effective_keep = _effective_keep_days(
+        date_dir,
+        daily_keep=ctx.opts.keep_days,
+        weekly_keep=ctx.opts.weekly_keep_days,
+    )
+    if (ctx.as_of_date - parsed_date).days < effective_keep:
         ctx.summary["retained_dates"].append(date_dir.name)
         return
     ctx.summary["expired_dates"].append(date_dir.name)
@@ -278,12 +308,9 @@ def prune_reports_root(
         if options is not None
         else PruneOptions(keep_days=keep_days, apply=apply, skip_backend=skip_backend, **kwargs)
     )
-    if (
-        isinstance(opts.keep_days, bool)
-        or not isinstance(opts.keep_days, int)
-        or opts.keep_days < 1
-    ):
-        raise ValueError(f"keep_days must be an integer >= 1, got {opts.keep_days!r}")
+    _validate_keep_days(opts.keep_days, name="keep_days")
+    if opts.weekly_keep_days is not None:
+        _validate_keep_days(opts.weekly_keep_days, name="weekly_keep_days")
     if opts.skip_backend and opts.backend_only:
         raise ValueError("--skip-backend and --backend-only cannot be used together")
 
@@ -295,6 +322,7 @@ def prune_reports_root(
         "reports_root": str(root),
         "as_of_date": as_of_date.isoformat(),
         "keep_days": opts.keep_days,
+        "weekly_keep_days": opts.weekly_keep_days,
         "cutoff_date": (as_of_date - timedelta(days=opts.keep_days)).isoformat(),
         "retained_dates": [],
         "expired_dates": [],
@@ -344,12 +372,14 @@ def prune_canonical_worker_logs(
     reports_root: Path | str,
     *,
     keep_days: int = 3,
+    weekly_keep_days: int | None = None,
     apply: bool = False,
     as_of: str | date | None = None,
 ) -> dict[str, Any]:
     """Reclaim heavy ``canonical-worker/`` debug logs older than ``keep_days`` (default 3)."""
-    if isinstance(keep_days, bool) or not isinstance(keep_days, int) or keep_days < 1:
-        raise ValueError(f"keep_days must be an integer >= 1, got {keep_days!r}")
+    _validate_keep_days(keep_days, name="keep_days")
+    if weekly_keep_days is not None:
+        _validate_keep_days(weekly_keep_days, name="weekly_keep_days")
     root = Path(reports_root).resolve()
     as_of_date = resolve_as_of(as_of)
     result: dict[str, Any] = {
@@ -358,6 +388,7 @@ def prune_canonical_worker_logs(
         "reports_root": str(root),
         "as_of_date": as_of_date.isoformat(),
         "keep_days": keep_days,
+        "weekly_keep_days": weekly_keep_days,
         "cutoff_date": (as_of_date - timedelta(days=keep_days)).isoformat(),
         "entries": [],
         "reclaimed_bytes": 0,
@@ -370,7 +401,10 @@ def prune_canonical_worker_logs(
         if not date_dir.is_dir():
             continue
         parsed_date = parse_date_dir(date_dir.name)
-        if parsed_date is None or (as_of_date - parsed_date).days < keep_days:
+        effective_keep = _effective_keep_days(
+            date_dir, daily_keep=keep_days, weekly_keep=weekly_keep_days
+        )
+        if parsed_date is None or (as_of_date - parsed_date).days < effective_keep:
             continue
         for child in sorted(date_dir.iterdir()):
             worker_dir = child / "canonical-worker"

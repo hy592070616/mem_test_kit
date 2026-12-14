@@ -16,6 +16,7 @@ from mem_eval_workbench.daily.runtime_config import (
     load_bench_local_env,
     load_daily_runtime_config,
     merge_local_env_defaults,
+    resolve_retention_days,
     scoped_daily_env,
 )
 from mem_eval_workbench.reporting.diff import DiffOptions, write_daily_diff
@@ -39,6 +40,24 @@ def _add_run_subparser(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--sut-ref", default="", help="自定义 SUT 分支或 Commit")
     p.add_argument("--sut-mr", default="", help="自定义 SUT MR/PR 编号")
     p.add_argument("--allow-local-sut", action="store_true", help="允许本地 SUT 仓库路径")
+    p.add_argument(
+        "--prune-keep-days",
+        type=int,
+        default=None,
+        help="日例行重型中间产物保留天数（0 表示禁用，默认读 DAILY_PRUNE_KEEP_DAYS）",
+    )
+    p.add_argument(
+        "--weekly-prune-keep-days",
+        type=int,
+        default=None,
+        help="周例行重型中间产物保留天数（默认读 WEEKLY_PRUNE_KEEP_DAYS 或 30 天）",
+    )
+    p.add_argument(
+        "--worker-log-keep-days",
+        type=int,
+        default=None,
+        help="日例行 canonical-worker 原始日志保留天数（0 表示禁用）",
+    )
 
 
 def _add_target_subparser(sub: argparse._SubParsersAction) -> None:
@@ -53,7 +72,13 @@ def _add_target_subparser(sub: argparse._SubParsersAction) -> None:
 def _add_prune_subparser(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("prune", description="预览或清理超期重型中间产物")
     p.add_argument("--reports-root", type=Path, required=True, help="日评报告根目录")
-    p.add_argument("--keep-days", type=int, default=7, help="保留最近天数（1-365）")
+    p.add_argument("--keep-days", type=int, default=7, help="日例行保留天数（1-365，默认 7）")
+    p.add_argument(
+        "--weekly-keep-days",
+        type=int,
+        default=30,
+        help="周例行保留天数（1-365，默认 30）",
+    )
     p.add_argument("--apply", action="store_true", help="真正执行删除（默认为 dry-run）")
     p.add_argument("--skip-backend", action="store_true", help="跳过在线后端清理")
 
@@ -171,15 +196,27 @@ def _cmd_run(ns: argparse.Namespace) -> int:
         )
         targets = tuple(t.strip() for t in ns.targets.split(",") if t.strip()) if ns.targets else ()
         run_date = str(ns.date or now_shanghai().strftime("%Y-%m-%d"))
+        retention = resolve_retention_days(
+            active_env,
+            prune_keep_days=ns.prune_keep_days,
+            weekly_keep_days=ns.weekly_prune_keep_days,
+            worker_log_keep_days=ns.worker_log_keep_days,
+        )
         opts = DailyRunOptions(
             run_date=run_date,
             reports_root=runtime_cfg.reports_root,
             target_ids=targets,
             deadline_at=runtime_cfg.deadline_at,
+            prune_keep_days=retention.daily_keep_days,
+            weekly_prune_keep_days=retention.weekly_keep_days,
+            worker_log_keep_days=retention.worker_log_keep_days,
         )
         notice("开始日评", run_date)
         rc, summary = run_daily_suite(suite, options=opts)
-        title = {0: "日评完成", 3: "达到时间上限"}.get(rc, "日评失败")
+        if summary.get("interrupted"):
+            title = "日评已中断"
+        else:
+            title = {0: "日评完成", 3: "达到时间上限"}.get(rc, "日评失败")
         notice(title, summary.get("summary", {}).get("html_path") or run_date, code=rc)
         return int(rc)
 
@@ -206,11 +243,14 @@ def _cmd_target(ns: argparse.Namespace) -> int:
 def _cmd_prune(ns: argparse.Namespace) -> int:
     if not 1 <= ns.keep_days <= 365:
         raise ConfigError("keep_days 必须是 1 至 365 的整数")
+    if not 1 <= ns.weekly_keep_days <= 365:
+        raise ConfigError("weekly_keep_days 必须是 1 至 365 的整数")
     from mem_eval_workbench.daily.retention import prune_reports_root
 
     result = prune_reports_root(
         ns.reports_root.resolve(),
         keep_days=ns.keep_days,
+        weekly_keep_days=ns.weekly_keep_days,
         apply=bool(ns.apply),
         skip_backend=bool(ns.skip_backend),
     )

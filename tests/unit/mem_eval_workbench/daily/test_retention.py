@@ -194,6 +194,65 @@ class RetentionTests(unittest.TestCase):
 
             self.assertEqual(reap_orphan_processes(Path(tmp) / "missing.json"), [])
 
+    def test_weekly_batches_retain_30_days_while_daily_batches_prune_after_7_days(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 15 days old daily batch -> pruned under keep_days=7
+            daily_old = root / "2026-12-01" / "agent_memory__baseline_top50"
+            _write_valid_report(daily_old)
+            (daily_old / "canonical-worker").mkdir(parents=True)
+            (daily_old / "canonical-worker" / "audit.jsonl").write_text("x" * 100, encoding="utf-8")
+
+            # 15 days old weekly batch -> retained under weekly_keep_days=30
+            weekly_recent = root / "2026-12-02" / "agent_memory__baseline_top50"
+            _write_valid_report(weekly_recent)
+            (root / "2026-12-02" / ".console-suite").mkdir(parents=True)
+            (root / "2026-12-02" / ".console-suite" / "suite.json").write_text(
+                json.dumps({"routine_plan": "weekly_locomo", "trigger": "schedule"}),
+                encoding="utf-8",
+            )
+            (weekly_recent / "canonical-worker").mkdir(parents=True)
+            (weekly_recent / "canonical-worker" / "audit.jsonl").write_text(
+                "y" * 100, encoding="utf-8"
+            )
+
+            # 35 days old weekly batch -> pruned under weekly_keep_days=30
+            weekly_old = root / "2026-11-10" / "agent_memory__baseline_top50"
+            _write_valid_report(weekly_old)
+            (root / "2026-11-10" / ".console-suite").mkdir(parents=True)
+            (root / "2026-11-10" / ".console-suite" / "suite.json").write_text(
+                json.dumps({"routine_plan": "weekly_locomo", "trigger": "schedule"}),
+                encoding="utf-8",
+            )
+            (weekly_old / "canonical-worker").mkdir(parents=True)
+            (weekly_old / "canonical-worker" / "audit.jsonl").write_text(
+                "z" * 100, encoding="utf-8"
+            )
+
+            worker_res = prune_canonical_worker_logs(
+                root,
+                keep_days=3,
+                weekly_keep_days=30,
+                apply=True,
+                as_of="2026-12-16",
+            )
+            self.assertFalse((daily_old / "canonical-worker").exists())
+            self.assertTrue((weekly_recent / "canonical-worker").exists())
+            self.assertFalse((weekly_old / "canonical-worker").exists())
+            self.assertEqual(len(worker_res["entries"]), 2)
+
+            summary = prune_reports_root(
+                root,
+                keep_days=7,
+                weekly_keep_days=30,
+                apply=True,
+                skip_backend=True,
+                as_of="2026-12-16",
+            )
+            self.assertIn("2026-12-02", summary["retained_dates"])
+            self.assertIn("2026-12-01", summary["expired_dates"])
+            self.assertIn("2026-11-10", summary["expired_dates"])
+
 
 if __name__ == "__main__":
     unittest.main()
