@@ -4,9 +4,12 @@ import { readViewCache, writeViewCache } from "../core/cache.js";
 import { btn, el, empty, header, notify } from "../core/dom.js";
 import { getMain, state } from "../core/state.js";
 import { readLogs, renderDiagnosticView, renderModeAndDiagnostics } from "./inspector-diag.js";
-import { buildTaskEntries, extractKeywords, QUESTION_PAGE_SIZE, shortId } from "./inspector-helpers.js";
+import { buildTaskEntries, extractKeywords, QUESTION_PAGE_SIZE, SAMPLE_PAGE_SIZE, shortId } from "./inspector-helpers.js";
 import { filteredSampleQuestions, renderQuestionsListItems, renderQuestionsMiddleShell } from "./inspector-questions.js";
-import { initTaskPicker, renderContextStrip, renderRail, renderRailDatasetOptions } from "./inspector-rail.js";
+import {
+  filterRailItems, findSelectionRailIndex, initTaskPicker, isSelectionInRailItems,
+  pickBestRailTarget, renderContextStrip, renderRail, renderRailDatasetOptions,
+} from "./inspector-rail.js";
 import { loadRecords, renderRecordListItems, renderRecordsMiddleShell } from "./inspector-records.js";
 import { renderMissingSnapshotDetail, renderQuestionDiagnosisInto, renderUnitRecordInto } from "./inspector-render.js";
 import { inspectorShellHtml, loadTask, queryInspectorDom, refreshLiveIndex, selectStore } from "./inspector-shell.js";
@@ -235,6 +238,59 @@ export async function storagePage(gen, query) {
     syncUrl();
   }
 
+  function openMissingSnapshotQuestion(missingQ, { silent = false } = {}) {
+    resetTaskState();
+    Object.assign(st, { activeStoreId: "", activeScope: null, backendConfig: null, sampleQuestions: null, recordData: null, verifyCtx: null, selectedRecordId: "", rightUnitContext: null, activeQueryId: missingQ.query_id || "", activeTab: "records" });
+    dom.badgeQ.hidden = true; dom.badgeR.hidden = true;
+    renderModeAndDiagnostics(ctx); updateTabButtons(); renderRail(ctx); renderContextStrip(ctx, missingQ);
+    dom.listCol.replaceChildren(el("div", "该题目所属对话样本建库失败，无持久化记忆快照。", "mi-empty-col"));
+    renderMissingSnapshotDetail(dom.inspectorCol, missingQ);
+    syncUrl();
+    if (!silent) notify(`报告第 ${missingQ.index || "?"} 题对应的样本没有记忆快照`);
+  }
+
+  function syncSelectionToRailFilter() {
+    const rawKw = (dom.railSearch.value || "").trim();
+    const dataset = dom.railDataset.value || "";
+    const onlyFailed = dom.railFailedOnly.checked;
+    const { isQ, items } = filterRailItems(st, { railMode: st.railMode, dataset, onlyFailed, rawKw });
+    const missingCur = !st.activeStoreId && st.activeQueryId
+      ? st.allQuestionsIndex.find((x) => x.query_id === st.activeQueryId) || null : null;
+    if (!items.length) {
+      renderRail(ctx);
+      renderContextStrip(ctx, missingCur);
+      return;
+    }
+    if (isSelectionInRailItems(st, items, isQ)) {
+      const curIdx = findSelectionRailIndex(st, items, isQ);
+      st.railPage = curIdx >= 0 ? Math.floor(curIdx / SAMPLE_PAGE_SIZE) : 0;
+      renderRail(ctx);
+      renderContextStrip(ctx, missingCur);
+      return;
+    }
+    const target = pickBestRailTarget(items, isQ);
+    if (!target) {
+      renderRail(ctx);
+      return;
+    }
+    const idx = items.indexOf(target);
+    st.railPage = idx >= 0 ? Math.floor(idx / SAMPLE_PAGE_SIZE) : 0;
+    if (isQ) {
+      if (target.store_id) void selectStore(ctx, target.store_id, { wantedQuery: target.query_id || "" });
+      else openMissingSnapshotQuestion(target, { silent: true });
+    } else {
+      void selectStore(ctx, target.id, { wantedQuery: "" });
+    }
+  }
+
+  function onSelectDataset(nextDs) {
+    const value = nextDs || "";
+    if (dom.railDataset.value !== value) dom.railDataset.value = value;
+    st.railPage = 0;
+    dom.railList.scrollTop = 0;
+    syncSelectionToRailFilter();
+  }
+
   Object.assign(ctx, {
     updateTabButtons, switchTab,
     renderQuestionsListItems: () => renderQuestionsListItems(ctx),
@@ -245,6 +301,7 @@ export async function storagePage(gen, query) {
     renderContextStrip: (missingQ) => renderContextStrip(ctx, missingQ),
     renderRail: () => renderRail(ctx),
     focusQuestionInCurrentStore,
+    onSelectDataset,
   });
 
   const { setTaskPopoverOpen, renderTaskTrigger } = initTaskPicker({ dom, taskEntries, entryById, onSelectTask: () => loadTask(ctx, null, null, "", "", "") });
@@ -283,8 +340,18 @@ export async function storagePage(gen, query) {
   document.addEventListener("click", onDocumentClick);
 
   dom.railSearch.oninput = () => { st.railPage = 0; renderRail(ctx); };
-  dom.railDataset.onchange = () => { st.railPage = 0; renderRail(ctx); };
-  dom.railFailedOnly.onchange = () => { st.railPage = 0; renderRail(ctx); };
+  dom.railDataset.onchange = () => onSelectDataset(dom.railDataset.value);
+  dom.railFailedOnly.onchange = () => { st.railPage = 0; dom.railList.scrollTop = 0; syncSelectionToRailFilter(); };
+  if (dom.railClear) {
+    dom.railClear.onclick = () => {
+      dom.railSearch.value = "";
+      dom.railDataset.value = "";
+      dom.railFailedOnly.checked = false;
+      st.railPage = 0;
+      dom.railList.scrollTop = 0;
+      syncSelectionToRailFilter();
+    };
+  }
   dom.railModeEl.onclick = (ev) => {
     const b = ev.target.closest("[data-rail-mode]");
     if (!b || b.disabled) return;
@@ -293,6 +360,7 @@ export async function storagePage(gen, query) {
     dom.railList.scrollTop = 0;
     renderRailDatasetOptions(ctx);
     renderRail(ctx);
+    if (st.activeStoreId) renderContextStrip(ctx);
   };
   dom.railList.onclick = (ev) => {
     const item = ev.target.closest("[data-store-id]");
@@ -300,15 +368,8 @@ export async function storagePage(gen, query) {
     const sid = item.dataset.storeId;
     const qid = item.dataset.queryId || "";
     if (!sid && qid) {
-      resetTaskState();
       const missingQ = st.allQuestionsIndex.find((x) => x.query_id === qid) || { index: item.dataset.qIndex || "?", query_id: qid, history_id: "" };
-      Object.assign(st, { activeStoreId: "", activeScope: null, backendConfig: null, sampleQuestions: null, recordData: null, verifyCtx: null, selectedRecordId: "", rightUnitContext: null, activeQueryId: qid, activeTab: "records" });
-      dom.badgeQ.hidden = true; dom.badgeR.hidden = true;
-      renderModeAndDiagnostics(ctx); updateTabButtons(); renderRail(ctx); renderContextStrip(ctx, missingQ);
-      dom.listCol.replaceChildren(el("div", "该题目所属对话样本建库失败，无持久化记忆快照。", "mi-empty-col"));
-      renderMissingSnapshotDetail(dom.inspectorCol, missingQ);
-      syncUrl();
-      notify(`报告第 ${missingQ.index || "?"} 题对应的样本没有记忆快照`);
+      openMissingSnapshotQuestion(missingQ);
       return;
     }
     if (sid && sid !== st.activeStoreId) selectStore(ctx, sid, { wantedQuery: qid });

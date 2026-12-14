@@ -67,13 +67,14 @@ main.is-inspector-page { padding: 12px var(--gutter) 14px; }
 .mi-count-chip { display: inline-block; margin-left: 3px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 0.73rem; font-weight: 600; }
 .mi-rail-switch { gap: 5px; font-size: 0.76rem; white-space: nowrap; flex-shrink: 0; }
 .mi-rail-filters { display: flex; flex-direction: column; gap: 6px; }
-.mi-rail-subrow { display: flex; align-items: center; gap: 8px; }
-.mi-rail-subrow select { flex: 1 1 0; min-width: 0; }
+.mi-rail-subrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mi-rail-clear { min-height: 22px; padding: 1px 7px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--accent); font-size: 0.74rem; font-weight: 560; cursor: pointer; white-space: nowrap; }
+.mi-rail-clear:hover { background: var(--soft); color: var(--accent-hover); }
 .mi-rail-mode { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
 .mi-rail-mode button { min-height: 24px; padding: 1px 7px; font-size: 0.74rem; }
 .mi-rail-mode button[aria-selected="true"] { background: var(--paper); border-color: var(--line-strong); color: var(--ink); font-weight: 600; }
 .mi-rail-filters input, .mi-rail-filters select { min-height: 30px; padding: 4px 8px; font-size: 0.8rem; }
-.mi-rail-filters select { padding-right: 26px; }
+.mi-rail-filters select { width: 100%; padding-right: 26px; }
 .mi-rail-list { flex: 1 1 0; min-height: 0; overflow-y: auto; display: block; }
 .mi-sample-item {
   width: 100%; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 5px;
@@ -108,6 +109,13 @@ main.is-inspector-page { padding: 12px var(--gutter) 14px; }
 .mi-ctx-identity { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .mi-ctx-failed { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px 6px; padding-inline-start: 12px; border-inline-start: 1px solid var(--line-strong); min-width: 0; }
 .mi-ctx-kicker { font-size: 0.72rem; font-weight: 560; color: var(--muted); white-space: nowrap; }
+.mi-ctx-ds-select {
+  width: auto; max-width: 240px; min-height: 24px; padding: 1px 24px 1px 9px;
+  border-radius: 999px; font-size: 0.74rem; font-weight: 600;
+  background-color: var(--paper); background-position: right 8px center;
+  border-color: var(--line-strong); color: var(--ink);
+}
+.mi-ctx-ds-select:hover { border-color: var(--accent-border); background-color: var(--soft); }
 .mi-ctx-sample { color: var(--ink); font-weight: 640; white-space: nowrap; }
 .mi-ctx-meta { color: var(--muted); font-size: 0.76rem; white-space: nowrap; }
 .mi-ctx-chips { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
