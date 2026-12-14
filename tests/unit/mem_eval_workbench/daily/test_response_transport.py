@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from mem_eval.model_access.common_call import HttpResponse
 from mem_eval_gateway.cache import CACHE_KEY_VERSION, canonical_json_bytes
+from mem_eval_workbench.daily import embedding_proxy as ep
 from mem_eval_workbench.daily import response_cache_db as cache_db
 from mem_eval_workbench.daily import response_transport as rt
 
@@ -408,6 +409,70 @@ class ResponseTransportPoolPerfTests(unittest.TestCase):
                     th.join()
                 self.assertEqual(burst_errors, [])
                 self.assertLessEqual(cache_db.vector_reader_pool_size(), 2)
+
+    def test_upstream_error_records_truncated_error_body_in_cache_events(self) -> None:
+        event_log = Path(self.temp.name) / "cache-events.jsonl"
+        long_msg = "invalid\n  input   " + ("x" * 400)
+
+        class _ErrorUpstream:
+            @staticmethod
+            def post_json(
+                url: str,
+                *,
+                headers: dict[str, str],
+                payload: dict[str, Any],
+                timeout: float,
+            ) -> HttpResponse:
+                _ = url, headers, payload, timeout
+                body = json.dumps({"code": 20015, "message": long_msg}).encode()
+                return HttpResponse(400, {}, body)
+
+        transport = rt.LocalTransport(_ErrorUpstream(), event_log_path=event_log)
+        resp = transport.post_json(
+            "http://unit.invalid/v1/embeddings",
+            headers={"X-MemEval-Stage": "embedding"},
+            payload={"model": "test", "input": ["alpha"]},
+            timeout=1.0,
+        )
+        self.assertEqual(resp.status_code, 400)
+        rows = [json.loads(line) for line in event_log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(rows), 1)
+        snippet = rows[0].get("upstream_error_body", "")
+        self.assertIn("20015", snippet)
+        self.assertLessEqual(len(snippet), 300)
+        self.assertNotIn("\n", snippet)
+
+    def test_embedding_proxy_ignores_broken_pipe_when_client_disconnects(self) -> None:
+        class _ClosedWriter:
+            def __init__(self, exc_type: type[OSError]) -> None:
+                self._exc_type = exc_type
+
+            def write(self, data: bytes) -> int:
+                if data:
+                    raise self._exc_type("client closed")
+                return 0
+
+        class _FakeHandler:
+            def __init__(self, exc_type: type[OSError]) -> None:
+                self.wfile = _ClosedWriter(exc_type)
+                self.status = 0
+                self.headers_sent: list[tuple[str, str]] = []
+                self.ended = False
+
+            def send_response(self, code: int) -> None:
+                self.status = code
+
+            def send_header(self, key: str, value: str) -> None:
+                self.headers_sent.append((key, value))
+
+            def end_headers(self) -> None:
+                self.ended = True
+
+        for exc_cls in (BrokenPipeError, ConnectionResetError):
+            handler = _FakeHandler(exc_cls)
+            ep._write_json_response(handler, 200, b'{"ok":true}')  # type: ignore[arg-type]  # pylint: disable=protected-access
+            self.assertEqual(handler.status, 200)
+            self.assertTrue(handler.ended)
 
 
 if __name__ == "__main__":

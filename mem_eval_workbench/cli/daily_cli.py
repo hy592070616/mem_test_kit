@@ -5,11 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from mem_eval.common.errors import ConfigError, ExitCode, LockConflictError, MemEvalError
+from mem_eval.common.errors import ConfigError, ExitCode
+from mem_eval_workbench.cli.terminal import CliParser, failure, notice
 from mem_eval_workbench.daily.runtime_config import (
     DailyRuntimeConfig,
     DailyRuntimeOverrides,
@@ -24,7 +24,7 @@ from mem_eval_workbench.reporting.trend import write_daily_trend
 
 
 def _add_run_subparser(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("run", help="执行每日评测套件批次")
+    p = sub.add_parser("run", description="执行每日评测套件批次")
     p.add_argument("--suite-config", type=Path, help="daily_suite.yml 路径")
     p.add_argument("--reports-root", type=Path, default=None, help="日评报告根目录")
     p.add_argument("--bench", type=Path, default=None, help="bench 根目录")
@@ -42,7 +42,7 @@ def _add_run_subparser(sub: argparse._SubParsersAction) -> None:
 
 
 def _add_target_subparser(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("target", help="执行单个日评目标")
+    p = sub.add_parser("target", description="执行单个日评目标")
     p.add_argument("--suite-config", type=Path, required=True, help="suite YAML 路径")
     p.add_argument("--target-id", required=True, help="目标 ID")
     p.add_argument("--run-dir", type=Path, required=True, help="输出目录")
@@ -51,7 +51,7 @@ def _add_target_subparser(sub: argparse._SubParsersAction) -> None:
 
 
 def _add_prune_subparser(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("prune", help="预览或清理超期重型中间产物")
+    p = sub.add_parser("prune", description="预览或清理超期重型中间产物")
     p.add_argument("--reports-root", type=Path, required=True, help="日评报告根目录")
     p.add_argument("--keep-days", type=int, default=7, help="保留最近天数（1-365）")
     p.add_argument("--apply", action="store_true", help="真正执行删除（默认为 dry-run）")
@@ -59,30 +59,30 @@ def _add_prune_subparser(sub: argparse._SubParsersAction) -> None:
 
 
 def _add_update_subparser(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("update", help="更新 kit / SUT / 竞品仓库")
+    p = sub.add_parser("update", description="更新 kit / SUT / 竞品仓库")
     p.add_argument("--bench", type=Path, required=True, help="bench 根目录")
     p.add_argument("--kit", type=Path, help="mem_test_kit 仓库路径")
     p.add_argument("--sut", type=Path, help="SUT 仓库路径")
 
 
 def _add_reporting_subparsers(sub: argparse._SubParsersAction) -> None:
-    diff_p = sub.add_parser("diff", help="生成两份日评报告的同题差异报告")
+    diff_p = sub.add_parser("diff", description="生成两份日评报告的同题差异报告")
     diff_p.add_argument("--base", type=Path, required=True, help="基线报告目录")
     diff_p.add_argument("--head", type=Path, required=True, help="对照报告目录")
     diff_p.add_argument("--out", type=Path, required=True, help="输出目录")
     diff_p.add_argument("--cutoff", type=int, default=None, help="指定 Top-K cutoff")
 
-    sum_p = sub.add_parser("summary", help="生成单日批次汇总对比报告")
+    sum_p = sub.add_parser("summary", description="生成单日批次汇总对比报告")
     sum_p.add_argument("--date-dir", type=Path, required=True, help="日期报告目录")
 
-    trend_p = sub.add_parser("trend", help="生成跨天趋势看板（HTML/JSON/MD）")
+    trend_p = sub.add_parser("trend", description="生成跨天趋势看板（HTML/JSON/MD）")
     trend_p.add_argument("--reports-root", type=Path, required=True, help="日评报告根目录")
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = CliParser(
         prog="mem-daily",
-        description="Mem Eval 每日例行评测与报告生成命令行工具",
+        description="每日评测与报告",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     _add_run_subparser(sub)
@@ -177,7 +177,10 @@ def _cmd_run(ns: argparse.Namespace) -> int:
             target_ids=targets,
             deadline_at=runtime_cfg.deadline_at,
         )
-        rc, _summary = run_daily_suite(suite, options=opts)
+        notice("开始日评", run_date)
+        rc, summary = run_daily_suite(suite, options=opts)
+        title = {0: "日评完成", 3: "达到时间上限"}.get(rc, "日评失败")
+        notice(title, summary.get("summary", {}).get("html_path") or run_date, code=rc)
         return int(rc)
 
 
@@ -244,15 +247,18 @@ def _cmd_reporting(ns: argparse.Namespace) -> int:
             ns.head.resolve(),
             options=DiffOptions(cutoff=ns.cutoff),
         )
-        write_daily_diff(diff_doc, ns.out.resolve())
+        paths = write_daily_diff(diff_doc, ns.out.resolve())
+        notice("差异报告", paths["html_path"])
         return int(ExitCode.OK)
     if ns.command == "summary":
-        generate_daily_summary(ns.date_dir.resolve())
+        _, paths = generate_daily_summary(ns.date_dir.resolve())
+        notice("日评汇总", paths["html_path"])
         return int(ExitCode.OK)
     from mem_eval_workbench.reporting.trend import build_daily_trend
 
     reports_root = ns.reports_root.resolve()
-    write_daily_trend(build_daily_trend(reports_root), reports_root)
+    paths = write_daily_trend(build_daily_trend(reports_root), reports_root)
+    notice("趋势看板", paths["html_path"])
     return int(ExitCode.OK)
 
 
@@ -273,18 +279,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if ns.command == "update":
             return _cmd_update(ns)
         return _cmd_reporting(ns)
-    except LockConflictError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(ExitCode.LOCK_CONFLICT)
-    except (ConfigError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(ExitCode.CONFIG_ERROR)
-    except MemEvalError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(exc.exit_code)
     except Exception as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(ExitCode.RUNTIME_ERROR)
+        return failure(f"{parser.prog} {ns.command}", exc)
 
 
 if __name__ == "__main__":

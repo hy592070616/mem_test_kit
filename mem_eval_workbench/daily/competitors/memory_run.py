@@ -104,6 +104,56 @@ def _resolve_target(args: argparse.Namespace) -> TargetConfig:
     return competitors[0]
 
 
+_TRANSIENT_HTTP_STATUSES = frozenset({429, 502, 503, 504})
+_DEFAULT_COMPETITOR_POST_ATTEMPTS = 3
+_DEFAULT_COMPETITOR_RETRY_DELAY_S = 1.0
+
+
+@dataclass(frozen=True)
+class _RetryPolicy:
+    """Bounded retry parameters for transient competitor HTTP errors."""
+
+    max_attempts: int = _DEFAULT_COMPETITOR_POST_ATTEMPTS
+    base_delay_s: float = _DEFAULT_COMPETITOR_RETRY_DELAY_S
+    deadline_epoch: float | None = None
+
+
+def _post_with_retry(
+    cli: Any,
+    path: str,
+    payload: dict[str, Any],
+    *,
+    policy: _RetryPolicy | None = None,
+    label: str = "",
+) -> Any:
+    """POST to the in-process competitor app with bounded retries on transient 5xx/429."""
+    cfg = policy if policy is not None else _RetryPolicy()
+    attempts = max(1, int(cfg.max_attempts))
+    response: Any = None
+    for attempt in range(1, attempts + 1):
+        response = cli.post(path, json=payload)
+        status_code = int(getattr(response, "status_code", 0) or 0)
+        if status_code not in _TRANSIENT_HTTP_STATUSES or attempt >= attempts:
+            response.raise_for_status()
+            return response
+        delay = cfg.base_delay_s * (2 ** (attempt - 1))
+        if cfg.deadline_epoch is not None:
+            remaining = cfg.deadline_epoch - time.time()
+            if remaining <= 0:
+                response.raise_for_status()
+                return response
+            delay = min(delay, remaining)
+        print(
+            f"competitor retry path={path} {label} attempt={attempt}/{attempts} "
+            f"status={status_code} wait_s={delay:.2f}".strip(),
+            flush=True,
+        )
+        if delay > 0:
+            time.sleep(delay)
+    response.raise_for_status()
+    return response
+
+
 def _ingest_history(
     cli: Any,
     prefix: str,
@@ -144,7 +194,13 @@ def _ingest_history(
                 "messages": [to_competitor_message(evt) for evt in batch],
             }
             batch_tick = time.perf_counter()
-            cli.post(prefix + "/add", json=request).raise_for_status()
+            _post_with_retry(
+                cli,
+                prefix + "/add",
+                request,
+                policy=_RetryPolicy(deadline_epoch=deadline_epoch),
+                label=f"source={src} history={hid} request_id={request['request_id']}",
+            )
             batch_wall_ms = round((time.perf_counter() - batch_tick) * 1000.0, 3)
             batch_timings.append({"size": len(batch), "wall_ms": batch_wall_ms})
             total += len(batch)
@@ -210,14 +266,13 @@ def _search_history_queries(
         current_scope.update(phase="retrieval", source_id=src, history_id=hid, query_id=qid)
         recall_tick = time.perf_counter()
         try:
-            hits = (
-                cli.post(
-                    prefix + "/search",
-                    json={"user_id": uid, "query": query_doc["question"], "top_k": max_k},
-                )
-                .raise_for_status()
-                .json()["data"]
-            )
+            hits = _post_with_retry(
+                cli,
+                prefix + "/search",
+                {"user_id": uid, "query": query_doc["question"], "top_k": max_k},
+                policy=_RetryPolicy(deadline_epoch=deadline_epoch),
+                label=f"source={src} history={hid} query={qid}",
+            ).json()["data"]
             recall_s = time.perf_counter() - recall_tick
             if not hits or any(not hit.get("content") for hit in hits):
                 raise ValueError("Empty evidence")

@@ -48,7 +48,10 @@ def test_daily_cli_help_fail_fast_and_reporting_dispatch(tmp_path: Path) -> None
         assert isinstance(trend_arg, dict)
         assert out_arg == tmp_path.resolve()
 
-    with patch("mem_eval_workbench.cli.daily_cli.generate_daily_summary") as mock_sum:
+    with patch(
+        "mem_eval_workbench.cli.daily_cli.generate_daily_summary",
+        return_value=({}, {"html_path": "daily-summary.html"}),
+    ) as mock_sum:
         rc = daily_cli.main(["summary", "--date-dir", str(tmp_path)])
         assert rc == 0
         mock_sum.assert_called_once_with(tmp_path.resolve())

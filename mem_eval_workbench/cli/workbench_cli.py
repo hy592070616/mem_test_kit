@@ -5,11 +5,11 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from mem_eval.common.errors import ConfigError, ExitCode, LockConflictError, MemEvalError
+from mem_eval.common.errors import ConfigError, ExitCode
+from mem_eval_workbench.cli.terminal import CliParser, failure
 from mem_eval_workbench.server.app import create_app
 from mem_eval_workbench.server.config import (
     WorkbenchConfig,
@@ -20,7 +20,7 @@ from mem_eval_workbench.server.services.task_executor import execute_task
 
 
 def _add_serve_parser(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("serve", help="启动 FastAPI 评测工作台服务")
+    p = sub.add_parser("serve", description="启动 FastAPI 评测工作台服务")
     p.add_argument("--host", default="127.0.0.1", help="监听主机（默认 127.0.0.1）")
     p.add_argument("--port", type=int, default=8744, help="监听端口（默认 8744）")
     p.add_argument(
@@ -43,7 +43,7 @@ def _add_serve_parser(sub: argparse._SubParsersAction) -> None:
     p.add_argument(
         "--public-origin",
         default="",
-        help="可信反向代理来源，例如 https://workbench.example.invalid",
+        help="可信反向代理来源（含协议和主机名）",
     )
     p.add_argument("--max-concurrent", type=int, default=2, help="最大并发任务数（0 不限）")
     p.add_argument("--explorer-mcp-url", default="", help="可选本机回环 MCP Explorer 地址")
@@ -52,7 +52,7 @@ def _add_serve_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def _add_worker_parser(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("worker", help="执行单个已就绪的工作台任务目录")
+    p = sub.add_parser("worker", description="执行单个已就绪的工作台任务目录")
     p.add_argument("--task-dir", type=Path, required=True, help="任务目录路径")
     p.add_argument("--bench", type=Path, required=True, help="bench 根目录")
     p.add_argument("--sut", type=Path, required=True, help="SUT 源码目录")
@@ -60,9 +60,9 @@ def _add_worker_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = CliParser(
         prog="mem-workbench",
-        description="Mem Eval Workbench FastAPI 服务与任务执行器",
+        description="评测工作台",
     )
     sub = parser.add_subparsers(dest="action", required=True)
     _add_serve_parser(sub)
@@ -127,18 +127,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if ns.action == "serve":
             return _cmd_serve(ns)
         return _cmd_worker(ns)
-    except LockConflictError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(ExitCode.LOCK_CONFLICT)
-    except (ConfigError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(ExitCode.CONFIG_ERROR)
-    except MemEvalError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(exc.exit_code)
     except Exception as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(ExitCode.RUNTIME_ERROR)
+        return failure(f"{parser.prog} {ns.action}", exc)
 
 
 if __name__ == "__main__":

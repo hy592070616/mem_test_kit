@@ -259,6 +259,10 @@ class LocalTransport:
             except ValueError:
                 delay = 60.0
             admission(delay=max(2.0, min(120.0, delay)), slot_key=slot_id)
+        if response.status_code >= 400 and response.body:
+            snippet = " ".join(response.body.decode("utf-8", errors="replace").split())[:300]
+            if snippet:
+                row["upstream_error_body"] = snippet
         try:
             parsed = response.json()
             usage = parsed.get("usage") if isinstance(parsed, Mapping) else None

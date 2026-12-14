@@ -48,6 +48,8 @@ uv sync --frozen --python 3.11
 - `mem-daily --help`：每日例行评测与报告生成（`run`、`target`、`prune`、`update`、`diff`、`summary`、`trend`）
 - `mem-workbench --help`：启动 FastAPI + Uvicorn 工作台（`serve`）或执行单个任务 worker（`worker`）
 
+使用 `mem-daily run --help` 或 `mem-workbench serve --help` 查看分组参数。交互式终端会突出显示命令和错误，设置 `NO_COLOR=1` 可关闭颜色。`mem-daily run`、`diff`、`summary` 和 `trend` 将 HTML 报告路径提示写到交互式标准错误流。重定向标准错误流后不输出这些提示，JSON 标准输出可直接用于脚本。
+
 ### 2. 配置环境变量
 
 复制脱敏模板并填入本机端点与密钥（`configs/local.env` 已被 `.gitignore` 忽略，严禁提交密钥）：
