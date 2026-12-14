@@ -177,7 +177,7 @@ class FeishuReportWebhookTests(unittest.TestCase):
         self.send.return_value = io.BytesIO(b'{"code":0}')
         self.assertEqual(self.post(self.event), 204)
         post = json.loads(self.send.call_args.args[0].data)["content"]["post"]["zh_cn"]
-        self.assertIn("LoCoMo 周评", post["title"])
+        self.assertIn("agent memory 周评", post["title"])
 
     def test_rejected_or_invalid_receipt_is_not_success(self) -> None:
         for receipt in (b'{"code":19024}', b'{"code":false}', b"{}", b"not JSON"):

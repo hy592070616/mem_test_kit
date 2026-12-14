@@ -345,7 +345,7 @@ test("trend period has a single highlighted link with no navigation underline", 
     }
     assert.equal(await page.locator('.mast nav [aria-current="page"]').textContent().then(s => s.trim()), "评测趋势");
   };
-  await checkPeriod("周评", /^LoCoMo 全量 · 1 个批次 · 最新 2026-12-12 10:09$/);
+  await checkPeriod("周评", /^周评计划 · 1 个批次 · 最新 2026-12-12 10:09$/);
   await periods.getByText("日评").click();
   await checkPeriod("日评", /^官方主干 mem2[.]0 · 1 个批次 · 最新 2026-12-12 10:09$/);
   await page.locator("#theme-toggle").click();
@@ -353,7 +353,7 @@ test("trend period has a single highlighted link with no navigation underline", 
   await page.getByRole("tab", {name: /报告归档/}).click();
   await periods.getByText("周评").click();
   await page.waitForURL("**/#/daily?period=weekly&tab=archive");
-  await checkPeriod("周评", /^LoCoMo 全量 · 1 个批次 · 最新 2026-12-12 10:09$/);
+  await checkPeriod("周评", /^周评计划 · 1 个批次 · 最新 2026-12-12 10:09$/);
   assert.equal(await page.getByRole("tab", {name: /报告归档/}).getAttribute("aria-selected"), "true");
 });
 

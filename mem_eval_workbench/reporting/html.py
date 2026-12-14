@@ -87,7 +87,7 @@ def render_daily_report_html(report: Mapping[str, Any]) -> str:
     ]
     report_js = load_report_asset("table_rows.js") + "\n" + load_report_asset("daily_report.js")
     console_js = load_report_asset("daily_report_console.js")
-    label = {"daily": "工作日日评", "weekly_locomo": "LoCoMo 周评"}.get(
+    label = {"daily": "工作日日评", "weekly_locomo": "每周评测"}.get(
         str(s1.get("routine_plan") or doc.get("routine_plan") or ""),
         "对比实验" if s1.get("trigger_source") == "profile_suite" else "评测报告",
     )

@@ -10,7 +10,7 @@ export async function dailyPage(gen, query, opts = {}) {
   const params = new URLSearchParams(query || "");
   const weekly = params.get("period") === "weekly";
   const period = weekly ? "weekly" : "daily";
-  const label = weekly ? "LoCoMo 周评" : "正式日评";
+  const label = weekly ? "周评" : "正式日评";
   const cacheKey = "daily-reports:" + period;
   const catalogUrl = "/api/daily-reports?period=" + period;
   const urlFor = (scope, archive) => {
@@ -24,7 +24,7 @@ export async function dailyPage(gen, query, opts = {}) {
   let catalog = opts.prefetched || cached?.value;
   let days = [];
   const initialTab = params.get("tab") === "archive" ? "archive" : "trend";
-  const periodCopy = weekly ? "LoCoMo 全量" : "官方主干 mem2.0";
+  const periodCopy = weekly ? "周评计划" : "官方主干 mem2.0";
 
   main.innerHTML = `<div class="head daily-head">
        <div>

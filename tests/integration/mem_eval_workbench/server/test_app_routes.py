@@ -381,5 +381,5 @@ def test_weekly_trend_isolated_from_daily_and_merges_retries_by_week(tmp_path: P
         html = client.get(f"/daily-reports/daily-trend.html?period={period}&embed=1")
         assert html.status_code == 200
         assert "trend-end-label" in html.text
-        assert ("LoCoMo 周评" in html.text) == (period == "weekly")
+        assert ("每周评测" in html.text) == (period == "weekly")
     assert client.get("/api/daily/trend?period=bogus").status_code == 422

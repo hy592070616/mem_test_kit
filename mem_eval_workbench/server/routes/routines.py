@@ -1,4 +1,4 @@
-"""Routine plan routes: list, save, and run the weekday daily and Saturday LoCoMo plans."""
+"""Routine plan routes: list, save, and run the daily and weekly plans."""
 
 from __future__ import annotations
 

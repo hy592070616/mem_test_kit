@@ -37,7 +37,7 @@ def render_daily_trend_html(trend: Mapping[str, Any]) -> str:
     """Render a zero-CDN interactive cross-day evaluation trend dashboard."""
     norm = normalize_daily_trend(trend)
     weekly = norm.get("period") == "weekly"
-    title = "LoCoMo 周评" if weekly else "每日评测"
+    title = "每周评测" if weekly else "每日评测"
     period_unit = "周" if weekly else "天"
     query = "?period=weekly" if weekly else ""
     primary_rows = list(norm.get("primary_rows") or ())

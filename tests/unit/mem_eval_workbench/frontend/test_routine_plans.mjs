@@ -8,7 +8,7 @@ const plansResp = {
   kit_source: { repo_url: "https://github.com/example/kit.git", commit: "a".repeat(40) },
   plans: [
     { id: "daily", label: "工作日日评", enabled: true, question_count: 422, next_trigger_at: "2026-12-15T00:00:00+08:00", deadline_at: "08:00", targets: ["a", "b"] },
-    { id: "weekly_locomo", label: "LoCoMo 周评", enabled: false, deadline_at: "", sut_ref: "<branch>", targets: ["b", "c"] },
+    { id: "weekly_locomo", label: "每周评测", enabled: false, deadline_at: "", sut_ref: "<branch>", targets: ["b", "c"] },
   ],
   available_targets: [{ id: "c", profile_id: "custom" }],
 };
@@ -57,7 +57,7 @@ test("plan membership comes from target lists, independent of the old daily flag
 
 test("launcher exposes all modes and never silently falls back to a different plan", () => {
   const nav = launchModes(plansResp, "weekly_locomo");
-  assert.match(nav, /自定义评测.*工作日日评.*LoCoMo 周评/s);
+  assert.match(nav, /自定义评测.*工作日日评.*每周评测/s);
   assert.match(nav, /plan=weekly_locomo" aria-current="page"/);
   assert.match(launchModes(null, ""), /加载失败/);
 });
