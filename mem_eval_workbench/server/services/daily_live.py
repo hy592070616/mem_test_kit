@@ -16,6 +16,10 @@ from mem_eval.common.repo_url import short_repo_label
 from mem_eval.common.timefmt import SHANGHAI_TZ
 from mem_eval_workbench.daily.routine_origin import batch_origin
 from mem_eval_workbench.server.services import task_store
+from mem_eval_workbench.server.services.daily_live_cache import (
+    merge_planned_queued_targets,
+    read_live_cache_stats,
+)
 from mem_eval_workbench.server.services.job_progress import read_job_progress
 from mem_eval_workbench.server.services.report_projection import (
     extract_report_fields,
@@ -219,6 +223,8 @@ def inspect_target_dir(
     )
     url_base = f"/daily-reports/{batch_id}/{tdir.name}" if batch_id else ""
     cache_stats = fields["cache"]
+    if not cache_stats and (is_running or suite_active):
+        cache_stats = read_live_cache_stats(tdir)
     elapsed_raw = (index_entry or {}).get("elapsed_seconds")
     target_elapsed = float(elapsed_raw) if isinstance(elapsed_raw, (int, float)) else None
     return {
@@ -283,6 +289,33 @@ def tail_text(path: Path | None, *, max_bytes: int = 8192, max_lines: int = 40) 
     return "\n".join(raw.splitlines()[-max_lines:])
 
 
+def _collect_active_targets(
+    batch_dir: Path,
+    *,
+    batch_id: str,
+    active: bool,
+    state_dict: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    targets = [
+        inspect_target_dir(sub, suite_active=active, batch_id=batch_id)
+        for sub in sorted(batch_dir.iterdir(), key=lambda p: p.name)
+        if sub.is_dir() and not sub.is_symlink() and not sub.name.startswith(".")
+    ]
+    if not active:
+        return targets
+    suite_meta = _read_json_safe(batch_dir / ".console-suite" / "suite.json")
+    meta_map = suite_meta if isinstance(suite_meta, Mapping) else {}
+    planned_raw = meta_map.get("targets") or state_dict.get("targets") or ()
+    if not isinstance(planned_raw, Sequence) or isinstance(planned_raw, (str, bytes)):
+        return targets
+    return merge_planned_queued_targets(
+        targets,
+        planned_ids=[str(x) for x in planned_raw],
+        batch_id=batch_id,
+        suite_meta={**state_dict, **meta_map},
+    )
+
+
 def get_daily_run_status(
     reports_root: Path,
     *,
@@ -317,9 +350,9 @@ def get_daily_run_status(
         log = batch_dir / "daily-trigger.log"
         if not log.is_symlink():
             log_path = log
-        for sub in sorted(batch_dir.iterdir(), key=lambda p: p.name):
-            if sub.is_dir() and not sub.is_symlink() and not sub.name.startswith("."):
-                targets.append(inspect_target_dir(sub, suite_active=active, batch_id=batch_id))
+        targets = _collect_active_targets(
+            batch_dir, batch_id=batch_id, active=active, state_dict=state_dict
+        )
     started_at = str(state_dict.get("started_at") or "")
     deadline_at = str(state_dict.get("deadline_at") or "")
     started_ep = parse_iso_epoch(started_at)

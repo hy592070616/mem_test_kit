@@ -355,6 +355,26 @@ def _resolve_batch_status(is_active: bool, targets: list[dict[str, Any]], comple
     return "failed" if targets else "incomplete"
 
 
+def _extract_planned_target_ids(
+    suite_meta: Mapping[str, Any],
+    active_status: Mapping[str, Any] | None,
+) -> list[str]:
+    planned_raw = suite_meta.get("targets")
+    if not planned_raw and isinstance(active_status, Mapping):
+        planned_raw = active_status.get("targets")
+    if not isinstance(planned_raw, (list, tuple)):
+        return []
+    result: list[str] = []
+    for item in planned_raw:
+        if isinstance(item, Mapping):
+            raw = str(item.get("target_id") or item.get("id") or "").strip()
+        else:
+            raw = str(item or "").strip()
+        if raw:
+            result.append(raw)
+    return result
+
+
 def _build_batch_summary(
     day_dir: Path,
     *,
@@ -375,6 +395,15 @@ def _build_batch_summary(
             index_entry=index_by_dir.get(sub.name),
         )
         targets.append(info)
+    if is_active:
+        planned_ids = _extract_planned_target_ids(suite_meta, active_status)
+        if planned_ids:
+            targets = daily_live.merge_planned_queued_targets(
+                targets,
+                planned_ids=planned_ids,
+                batch_id=day_dir.name,
+                suite_meta=suite_meta,
+            )
 
     trigger_source = str(suite_meta.get("trigger_source") or "daily")
     routine_plan, routine_trigger = batch_origin(suite_meta)
@@ -431,7 +460,9 @@ def _build_batch_summary(
     if live_map.get("phase") == "stopping":
         status = "stopping"
     cache_stats = (
-        dict(live_map.get("cache") or {}) if is_active else daily_live.aggregate_cache(targets)
+        dict(live_map.get("cache") or {}) or daily_live.aggregate_cache(targets)
+        if is_active
+        else daily_live.aggregate_cache(targets)
     )
     log_tail = (
         str(live_map.get("log_tail") or "")

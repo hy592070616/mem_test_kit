@@ -56,20 +56,26 @@ export function parseBatchOrIsoMs(val) {
 }
 
 export function renderProgressCell(done, planned, status, jobs = null) {
+  if (status === "queued") {
+    return '<div class="suite-summary-cell"><strong>排队中</strong><small>等待执行</small></div>';
+  }
   if (status === "running" || status === "stopping") {
     const hb = jobs?.history_build;
-    if (hb?.total > 0 && (!done || done === 0)) {
+    const qe = jobs?.query_eval;
+    const effDone = done ?? (qe?.total > 0 ? (qe.succeeded || 0) : null);
+    const effPlanned = planned ?? (qe?.total > 0 ? qe.total : null);
+    if (hb?.total > 0 && (!effDone || effDone === 0)) {
       const subParts = [];
       if (hb.running) subParts.push(`${hb.running} 并发`);
-      if (planned) subParts.push(`待答 ${planned} 题`);
+      if (effPlanned) subParts.push(`待答 ${effPlanned} 题`);
       return `<div class="suite-summary-cell"><strong>构建历史 ${hb.succeeded || 0}/${hb.total}</strong><small>${escapeHTML(subParts.join(" · ") || "处理中")}</small></div>`;
     }
-    if (done == null || !planned) {
-      return `<div class="suite-summary-cell"><strong>准备中</strong><small>— / ${planned ?? "—"} 题</small></div>`;
+    if (effDone == null || !effPlanned) {
+      return `<div class="suite-summary-cell"><strong>准备中</strong><small>— / ${effPlanned ?? "—"} 题</small></div>`;
     }
-    const rate = (100 * done) / planned;
+    const rate = (100 * effDone) / effPlanned;
     const pctWidth = Math.max(0, Math.min(100, rate));
-    return `<div class="progress-cell"><div class="progress-head"><strong>${percent(rate)}</strong><small>${done}/${planned} 题</small></div><div class="progress-bar" aria-hidden="true"><span class="progress-fill ${escapeHTML(status)}" data-progress-pct="${pctWidth.toFixed(2)}"></span></div></div>`;
+    return `<div class="progress-cell"><div class="progress-head"><strong>${percent(rate)}</strong><small>${effDone}/${effPlanned} 题</small></div><div class="progress-bar" aria-hidden="true"><span class="progress-fill ${escapeHTML(status)}" data-progress-pct="${pctWidth.toFixed(2)}"></span></div></div>`;
   }
   if (done == null || !planned) {
     return `<div class="suite-summary-cell"><strong>—</strong><small>— / ${planned ?? "—"} 题</small></div>`;
@@ -83,7 +89,7 @@ export function renderChildRow(sub, availTargets, isArchived = false, opts = {})
   const diffKey = `daily:${sub.run_dir}`;
   const actions = [];
   if (sub.has_html) actions.push(`<a href="${escapeHTML(sub.html_url)}" target="_blank" rel="noopener noreferrer">报告 ↗</a>`);
-  else if (sub.status === "running") actions.push(`<a href="#/suite/${encodeURIComponent(sub.batch_id)}">进度详情</a>`);
+  else if (sub.status === "running" || sub.status === "stopping") actions.push(`<a href="#/suite/${encodeURIComponent(sub.batch_id)}">进度详情</a>`);
   const matchedAvail = availTargets.find(
     (item) => (sub.target_id && item.id === sub.target_id) || (sub.run_name && item.output_dir === sub.run_name) || (sub.routine_config_id && item.task_id === sub.routine_config_id),
   );
@@ -96,6 +102,7 @@ export function renderChildRow(sub, availTargets, isArchived = false, opts = {})
   if (sub.commit) subMeta.push(`commit ${sub.commit}`);
   if (sub.cutoff) subMeta.push(`Top ${sub.cutoff}`);
   if (sub.cache?.llm) subMeta.push(`LLM缓存 ${sub.cache.llm.hit_rate_percent}%`);
+  if (sub.cache?.embedding) subMeta.push(`Emb缓存 ${sub.cache.embedding.hit_rate_percent}%`);
   if (sub.is_smoke) subMeta.push("冒烟集");
   if (isArchived) subMeta.push(sub.run_name);
   const titleHref = sub.console_task_id ? `#/task/${escapeHTML(sub.console_task_id)}` : "";
@@ -123,7 +130,7 @@ export function renderChildRow(sub, availTargets, isArchived = false, opts = {})
     <td class="col-fit">${badge(sub)}</td>
     <td class="col-fit mono">${sub.started_at ? time(sub.started_at) : "—"}</td>
     <td class="col-fit num">${subDurHtml}</td>
-    <td class="col-fit">${renderProgressCell(sub.succeeded, sub.planned, sub.status)}</td>
+    <td class="col-fit">${renderProgressCell(sub.succeeded, sub.planned, sub.status, sub.jobs)}</td>
     <td class="col-fit col-center">${percent(sub.score)}</td>
     <td class="col-fit col-actions"><div class="task-links">${actions.join("") || '<span class="muted">—</span>'}</div></td>
   </tr>`;

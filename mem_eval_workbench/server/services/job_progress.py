@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 
 @lru_cache(maxsize=512)
@@ -31,13 +34,128 @@ def _cached_job_progress(
     return counts
 
 
+@lru_cache(maxsize=512)
+def _read_cached_json(path_str: str, mtime_ns: int, size: int) -> dict[str, Any]:
+    del mtime_ns, size
+    try:
+        data = json.loads(Path(path_str).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _load_json_if_exists(path: Path) -> dict[str, Any]:
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    return _read_cached_json(str(path.resolve()), st.st_mtime_ns, st.st_size)
+
+
+def _count_frozen_totals(frozen_dir: Path) -> tuple[int, int]:
+    manifest = _load_json_if_exists(frozen_dir / "mini8-selection-manifest.json")
+    sources = manifest.get("sources")
+    if isinstance(sources, dict) and sources:
+        hist_total = sum(
+            int(v.get("history_count") or 0) for v in sources.values() if isinstance(v, dict)
+        )
+        query_total = sum(
+            int(v.get("query_count") or 0) for v in sources.values() if isinstance(v, dict)
+        )
+        if hist_total > 0 or query_total > 0:
+            return hist_total, query_total
+    hist_dir = frozen_dir / "artifacts" / "canonical" / "histories"
+    query_dir = frozen_dir / "artifacts" / "canonical" / "queries"
+    return _count_json_files(hist_dir), _count_json_files(query_dir)
+
+
+def _count_json_files(directory: Path, prefix: str = "") -> int:
+    count = 0
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if (
+                    entry.name.startswith(prefix)
+                    and entry.name.endswith(".json")
+                    and entry.is_file()
+                ):
+                    count += 1
+    except OSError:
+        return 0
+    return count
+
+
+def _count_score_results(scores_dir: Path) -> int:
+    total = 0
+    try:
+        with os.scandir(scores_dir) as query_dirs:
+            for q_entry in query_dirs:
+                if not q_entry.is_dir():
+                    continue
+                total += _count_cutoff_results(q_entry.path)
+    except OSError:
+        return 0
+    return total
+
+
+def _count_cutoff_results(query_dir_path: str) -> int:
+    found = 0
+    try:
+        with os.scandir(query_dir_path) as cutoff_dirs:
+            for c_entry in cutoff_dirs:
+                if c_entry.is_dir() and (Path(c_entry.path) / "result.json").is_file():
+                    found += 1
+    except OSError:
+        return 0
+    return found
+
+
+def _read_competitor_job_progress(run_dir: Path) -> dict[str, dict[str, int]]:
+    """Fallback live progress for competitor targets that do not use SQLite RunStore."""
+    spec = _load_json_if_exists(run_dir / "run-spec.json")
+    if not spec:
+        return {}
+    raw_subject = spec.get("subject")
+    subject: dict[str, Any] = raw_subject if isinstance(raw_subject, dict) else {}
+    frozen_raw = str(spec.get("frozen_dir") or "").strip()
+    if subject.get("subject_type") != "competitor" and not frozen_raw:
+        return {}
+
+    frozen_dir = Path(frozen_raw) if frozen_raw else run_dir
+    hist_total, raw_query_total = _count_frozen_totals(frozen_dir)
+    raw_cfg = spec.get("config_group")
+    cfg: dict[str, Any] = raw_cfg if isinstance(raw_cfg, dict) else {}
+    raw_cutoffs = cfg.get("cutoffs")
+    cutoffs: list[Any] = raw_cutoffs if isinstance(raw_cutoffs, list) else []
+    query_total = raw_query_total * max(1, len(cutoffs))
+
+    hist_done = _count_json_files(run_dir, prefix="history-")
+    query_done = _count_score_results(run_dir / "scores")
+
+    counts: dict[str, dict[str, int]] = {}
+    if hist_total > 0 or hist_done > 0:
+        counts["history_build"] = {
+            "total": max(hist_total, hist_done),
+            "succeeded": hist_done,
+            "running": 0,
+        }
+    if query_total > 0 or query_done > 0:
+        counts["query_eval"] = {
+            "total": max(query_total, query_done),
+            "succeeded": query_done,
+            "running": 0,
+        }
+    return counts
+
+
 def read_job_progress(run_dir: Path) -> dict[str, dict[str, int]]:
-    """Inspect SQLite ``evaluation_jobs`` progress counters under ``runtime/run_store.sqlite3``."""
-    db_path = Path(run_dir) / "runtime" / "run_store.sqlite3"
+    """Inspect evaluation job counters from SQLite RunStore or competitor artifacts."""
+    root = Path(run_dir)
+    db_path = root / "runtime" / "run_store.sqlite3"
     try:
         st = db_path.stat()
     except OSError:
-        return {}
+        return _read_competitor_job_progress(root)
     try:
         wst = db_path.with_name(f"{db_path.name}-wal").stat()
         wal_sig = (wst.st_mtime_ns, wst.st_size)
