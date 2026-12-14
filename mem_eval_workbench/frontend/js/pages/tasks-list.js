@@ -368,6 +368,7 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
         targets, cache: status.cache, elapsed_seconds: status.elapsed_seconds,
         status: status.phase === "stopping" ? "stopping" : "running",
         remaining_seconds: status.remaining_seconds, can_stop: status.can_stop, phase: status.phase,
+        total_targets: targets.length,
         completed_targets: targets.filter(t => t.status === "succeeded").length,
         report_count: targets.filter(t => t.has_report).length,
       });

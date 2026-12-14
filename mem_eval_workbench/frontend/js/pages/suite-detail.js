@@ -8,6 +8,7 @@ import {
   formatClockDuration, percent, statusLabels, time,
 } from "../core/format.js";
 import { getMain, scheduleVisiblePoll, startLiveClockTicker, state, triggerRoute } from "../core/state.js";
+import { renderProgressCell } from "./tasks-list-render.js";
 
 export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
   const main = getMain();
@@ -61,15 +62,14 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
       : b.deadline_at || "—";
   const cacheTextParts = [];
   if (b.cache?.llm) cacheTextParts.push(`LLM 命中 ${b.cache.llm.hit_rate_percent}%（${b.cache.llm.hits}/${b.cache.llm.total}）`);
-  if (b.cache?.embedding) cacheTextParts.push(`Embedding 命中 ${b.cache.embedding.hit_rate_percent}%`);
+  if (b.cache?.embedding) {
+    const embDetail = b.cache.embedding.total != null ? `（${b.cache.embedding.hits}/${b.cache.embedding.total}）` : "";
+    cacheTextParts.push(`Embedding 命中 ${b.cache.embedding.hit_rate_percent}%${embDetail}`);
+  }
 
   const targetRowsHtml = (b.targets || [])
     .map((t) => {
-      const rate = t.succeeded != null && t.planned ? (100 * t.succeeded) / t.planned : null;
-      const pctW = rate == null ? 0 : Math.max(0, Math.min(100, rate));
-      const progCell = rate == null
-        ? '<span class="muted">—</span>'
-        : `<div class="progress-cell"><div class="progress-head"><strong>${percent(rate)}</strong><small>${t.succeeded} / ${t.planned} 题</small></div><div class="progress-bar" aria-hidden="true"><span class="progress-fill ${escapeHTML(t.status)}" data-progress-pct="${pctW.toFixed(2)}"></span></div></div>`;
+      const progCell = renderProgressCell(t.succeeded, t.planned, t.status, t.jobs);
       const cacheParts = [];
       if (t.cache?.llm) cacheParts.push(`LLM ${t.cache.llm.hit_rate_percent}%`);
       if (t.cache?.embedding) cacheParts.push(`Emb ${t.cache.embedding.hit_rate_percent}%`);

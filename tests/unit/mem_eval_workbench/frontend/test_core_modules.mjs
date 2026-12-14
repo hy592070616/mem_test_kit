@@ -43,6 +43,7 @@ import { state } from "../../../../mem_eval_workbench/frontend/js/core/state.js"
 import {
   filterStandaloneTasks,
   paginateItems,
+  renderChildRow,
   renderPaginationBar,
   renderProgressCell,
   renderStandaloneRow,
@@ -266,6 +267,20 @@ test("tasks list helpers filter orphan batch mirrors, paginate, format concise t
     assert.equal(cleanRow.includes("progress-bar"), false);
 
     assert.match(renderProgressCell(5, 10, "running"), /progress-bar/);
+    assert.match(renderProgressCell(null, null, "queued"), /排队中/);
+    const liveQeRunning = renderProgressCell(null, null, "running", {
+      history_build: { total: 108, succeeded: 29, running: 4 },
+      query_eval: { total: 422, succeeded: 284, running: 8 },
+    });
+    assert.match(liveQeRunning, /progress-bar/);
+    assert.match(liveQeRunning, /284\/422 题/);
+    assert.match(liveQeRunning, /67\.3%/);
+    const liveHbOnly = renderProgressCell(null, null, "running", {
+      history_build: { total: 108, succeeded: 29, running: 4 },
+      query_eval: { total: 422, succeeded: 0, running: 0 },
+    });
+    assert.match(liveHbOnly, /构建历史 29\/108/);
+    assert.match(liveHbOnly, /4 并发 · 待答 422 题/);
     const hbRunning = renderProgressCell(0, 1152, "running", {
       history_build: { total: 111, succeeded: 3, running: 32 },
     });
@@ -273,6 +288,88 @@ test("tasks list helpers filter orphan batch mirrors, paginate, format concise t
     assert.match(hbRunning, /32 并发 · 待答 1152 题/);
     assert.equal(hbRunning.includes("progress-bar"), false);
     assert.equal(renderProgressCell(10, 10, "succeeded").includes("progress-bar"), false);
+
+    const activeChildHtml = renderChildRow({
+      batch_id: "2026-12-14_10-36-00",
+      run_dir: "2026-12-14_10-36-00/agent_memory__baseline_top50",
+      run_name: "agent_memory__baseline_top50",
+      subject_id: "agent_memory",
+      subject_name: "Agent Memory",
+      config_group: "baseline_top50",
+      status: "running",
+      is_running: true,
+      succeeded: null,
+      planned: null,
+      jobs: {
+        history_build: { total: 108, succeeded: 29, running: 4 },
+        query_eval: { total: 422, succeeded: 284, running: 8 },
+      },
+      cache: {
+        llm: { hits: 95, total: 100, hit_rate_percent: 95.0 },
+        embedding: { hits: 88, total: 100, hit_rate_percent: 88.0 },
+      },
+    }, []);
+    assert.match(activeChildHtml, /284\/422 题/);
+    assert.match(activeChildHtml, /LLM缓存 95%/);
+    assert.match(activeChildHtml, /Emb缓存 88%/);
+
+    const queuedChildHtml = renderChildRow({
+      batch_id: "2026-12-14_10-36-00",
+      run_dir: "2026-12-14_10-36-00/mnemotree__mnemotree_default_top50",
+      run_name: "mnemotree__mnemotree_default_top50",
+      subject_id: "mnemotree",
+      subject_name: "mnemotree",
+      config_group: "mnemotree_default_top50",
+      status: "queued",
+      is_running: false,
+      succeeded: null,
+      planned: null,
+    }, []);
+    assert.match(queuedChildHtml, /排队中/);
+    assert.match(queuedChildHtml, /等待执行/);
+
+    state.expandedSuites.add("2026-12-14_10-36-00");
+    const activeSuiteHtml = renderSuiteRows({
+      batch_id: "2026-12-14_10-36-00",
+      kind: "comparison",
+      trigger_source: "profile_suite",
+      active: true,
+      status: "running",
+      completed_targets: 0,
+      total_targets: 4,
+      report_count: 0,
+      cache: {
+        llm: { hits: 95, total: 100, hit_rate_percent: 95.0 },
+        embedding: { hits: 88, total: 100, hit_rate_percent: 88.0 },
+      },
+      targets: [
+        {
+          batch_id: "2026-12-14_10-36-00",
+          run_dir: "2026-12-14_10-36-00/agent_memory__baseline_top50",
+          run_name: "agent_memory__baseline_top50",
+          subject_id: "agent_memory",
+          subject_name: "Agent Memory",
+          config_group: "baseline_top50",
+          status: "running",
+          is_running: true,
+          jobs: { query_eval: { total: 422, succeeded: 284 } },
+        },
+        {
+          batch_id: "2026-12-14_10-36-00",
+          run_dir: "2026-12-14_10-36-00/mnemotree__mnemotree_default_top50",
+          run_name: "mnemotree__mnemotree_default_top50",
+          subject_id: "mnemotree",
+          subject_name: "mnemotree",
+          config_group: "mnemotree_default_top50",
+          status: "queued",
+          is_running: false,
+        },
+      ],
+    }, []);
+    assert.match(activeSuiteHtml, /0\/4 目标完成/);
+    assert.match(activeSuiteHtml, /LLM 缓存 <strong>95%<\/strong>/);
+    assert.match(activeSuiteHtml, /Embedding 缓存 <strong>88%<\/strong>/);
+    assert.match(activeSuiteHtml, /等待执行/);
 
     const compareRow = renderStandaloneRow(taskFixture, { compareMode: true });
     assert.match(compareRow, /data-compare="task:1170f2c5abcdef"/);
