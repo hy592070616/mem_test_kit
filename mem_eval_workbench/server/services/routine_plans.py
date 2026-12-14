@@ -93,8 +93,8 @@ def default_plan(spec: PlanSpec, available_targets: list[dict[str, Any]] | None 
         "sut_repo": DEFAULT_SUT_REPO,
         "sut_ref": DEFAULT_SUT_REF,
         "sut_mr": "",
-        "update_kit": True,
-        "update_competitors": True,
+        "update_kit": False,
+        "update_competitors": False,
         "misfire_grace_minutes": 15,
         **{key: "" for key in _HISTORY_KEYS},
     }
@@ -298,8 +298,8 @@ def _validate_plan_payload(
         "sut_repo": str(payload.get("sut_repo") or DEFAULT_SUT_REPO).strip(),
         "sut_ref": str(payload.get("sut_ref") or DEFAULT_SUT_REF).strip(),
         "sut_mr": str(payload.get("sut_mr") or "").strip(),
-        "update_kit": bool(payload.get("update_kit", True)),
-        "update_competitors": bool(payload.get("update_competitors", True)),
+        "update_kit": bool(payload.get("update_kit", False)),
+        "update_competitors": bool(payload.get("update_competitors", False)),
     }
 
 
@@ -360,8 +360,8 @@ def plan_run_payload(plan_id: str, cfg: Mapping[str, Any]) -> dict[str, Any]:
         "sut_repo": str(cfg.get("sut_repo") or DEFAULT_SUT_REPO),
         "sut_ref": str(cfg.get("sut_ref") or DEFAULT_SUT_REF),
         "sut_mr": str(cfg.get("sut_mr") or "") if cfg.get("sut_mode") == "mr" else "",
-        "update_kit": bool(cfg.get("update_kit", True)),
-        "update_competitors": bool(cfg.get("update_competitors", True)),
+        "update_kit": bool(cfg.get("update_kit", False)),
+        "update_competitors": bool(cfg.get("update_competitors", False)),
     }
     if spec.is_official_main is not None:
         payload["is_official_main"] = spec.is_official_main

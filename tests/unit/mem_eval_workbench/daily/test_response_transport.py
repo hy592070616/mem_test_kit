@@ -474,6 +474,76 @@ class ResponseTransportPoolPerfTests(unittest.TestCase):
             self.assertEqual(handler.status, 200)
             self.assertTrue(handler.ended)
 
+    def test_embedding_proxy_retries_transient_siliconflow_20015_once(self) -> None:
+        event_log = Path(self.temp.name) / "proxy-20015.jsonl"
+        upstream = self.upstream
+        attempts = [0]
+
+        class _Flaky20015Upstream:
+            @staticmethod
+            def post_json(
+                url: str,
+                *,
+                headers: dict[str, str],
+                payload: dict[str, Any],
+                timeout: float,
+            ) -> HttpResponse:
+                attempts[0] += 1
+                if attempts[0] == 1:
+                    err = {"code": 20015, "message": "The parameter is invalid.", "data": None}
+                    return HttpResponse(400, {}, json.dumps(err).encode())
+                return upstream.post_json(url, headers=headers, payload=payload, timeout=timeout)
+
+        proxy = rt.CachedEmbeddingProxy(
+            upstream_base_url="http://unit.invalid/v1",
+            expected_model="test",
+            event_log_path=event_log,
+            scope_provider=dict,
+            upstream_transport=_Flaky20015Upstream(),
+            dimensions=self.upstream.embed_dim,
+            transient_400_retries=1,
+            transient_400_delay_seconds=0.0,
+        )
+        raw = json.dumps({"model": "test", "input": ["transient-20015-case"]}).encode()
+        code, body = proxy._handle_request(  # pylint: disable=protected-access
+            "/v1/embeddings", raw, None
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(attempts[0], 2)
+        self.assertEqual(len(json.loads(body)["data"]), 1)
+
+        non_retry_attempts = [0]
+
+        class _Permanent400Upstream:
+            @staticmethod
+            def post_json(
+                url: str,
+                *,
+                headers: dict[str, str],
+                payload: dict[str, Any],
+                timeout: float,
+            ) -> HttpResponse:
+                _ = url, headers, payload, timeout
+                non_retry_attempts[0] += 1
+                return HttpResponse(400, {}, json.dumps({"code": 40001, "message": "bad"}).encode())
+
+        proxy2 = rt.CachedEmbeddingProxy(
+            upstream_base_url="http://unit.invalid/v1",
+            expected_model="test",
+            event_log_path=event_log,
+            scope_provider=dict,
+            upstream_transport=_Permanent400Upstream(),
+            dimensions=self.upstream.embed_dim,
+            transient_400_retries=1,
+            transient_400_delay_seconds=0.0,
+        )
+        raw2 = json.dumps({"model": "test", "input": ["permanent-400-case"]}).encode()
+        code2, _ = proxy2._handle_request(  # pylint: disable=protected-access
+            "/v1/embeddings", raw2, None
+        )
+        self.assertEqual(code2, 400)
+        self.assertEqual(non_retry_attempts[0], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

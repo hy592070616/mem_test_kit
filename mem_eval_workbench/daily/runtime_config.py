@@ -98,6 +98,84 @@ def _parse_bool_env(raw: str | None, *, default: bool, key: str) -> bool:
     raise ConfigError(f"{key} 必须是布尔值 (true/false/1/0)，收到 {raw!r}")
 
 
+def _parse_optional_keep_days(raw: int | str | None, *, key: str) -> int | None:
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        raise ConfigError(f"{key} 必须是 0 或 1-365 的整数，收到 {raw!r}")
+    if isinstance(raw, int):
+        parsed = raw
+    else:
+        text = str(raw).strip()
+        if not text:
+            return None
+        try:
+            parsed = int(text)
+        except ValueError as exc:
+            raise ConfigError(f"{key} 必须是 0 或 1-365 的整数，收到 {raw!r}") from exc
+    if parsed == 0:
+        return None
+    if 1 <= parsed <= 365:
+        return parsed
+    raise ConfigError(f"{key} 必须在 0-365 之间，收到 {parsed}")
+
+
+@dataclass(frozen=True)
+class RetentionDays:
+    """Resolved retention windows for daily batches, weekly batches, and raw worker logs."""
+
+    daily_keep_days: int | None
+    weekly_keep_days: int | None
+    worker_log_keep_days: int | None
+
+
+def resolve_retention_days(
+    env: Mapping[str, str],
+    *,
+    prune_keep_days: int | None = None,
+    weekly_keep_days: int | None = None,
+    worker_log_keep_days: int | None = None,
+) -> RetentionDays:
+    """Resolve daily/weekly/worker-log retention days from CLI > env > defaults."""
+    resolved_daily = (
+        _parse_optional_keep_days(prune_keep_days, key="--prune-keep-days")
+        if prune_keep_days is not None
+        else _parse_optional_keep_days(
+            env.get("DAILY_PRUNE_KEEP_DAYS"), key="DAILY_PRUNE_KEEP_DAYS"
+        )
+    )
+    if weekly_keep_days is not None:
+        resolved_weekly = _parse_optional_keep_days(
+            weekly_keep_days, key="--weekly-prune-keep-days"
+        )
+    elif "WEEKLY_PRUNE_KEEP_DAYS" in env and str(env.get("WEEKLY_PRUNE_KEEP_DAYS")).strip():
+        resolved_weekly = _parse_optional_keep_days(
+            env.get("WEEKLY_PRUNE_KEEP_DAYS"), key="WEEKLY_PRUNE_KEEP_DAYS"
+        )
+    elif resolved_daily is not None:
+        resolved_weekly = max(30, resolved_daily)
+    else:
+        resolved_weekly = None
+
+    if worker_log_keep_days is not None:
+        resolved_worker = _parse_optional_keep_days(
+            worker_log_keep_days, key="--worker-log-keep-days"
+        )
+    elif "DAILY_WORKER_LOG_KEEP_DAYS" in env and str(env.get("DAILY_WORKER_LOG_KEEP_DAYS")).strip():
+        resolved_worker = _parse_optional_keep_days(
+            env.get("DAILY_WORKER_LOG_KEEP_DAYS"), key="DAILY_WORKER_LOG_KEEP_DAYS"
+        )
+    elif resolved_daily is not None:
+        resolved_worker = min(3, resolved_daily)
+    else:
+        resolved_worker = None
+    return RetentionDays(
+        daily_keep_days=resolved_daily,
+        weekly_keep_days=resolved_weekly,
+        worker_log_keep_days=resolved_worker,
+    )
+
+
 @dataclass(frozen=True)
 class DailyRuntimeOverrides:
     """Explicit CLI/caller overrides passed into ``load_daily_runtime_config``."""
@@ -361,11 +439,13 @@ __all__ = [
     "SAMPLING_PRESET_FILES",
     "DailyRuntimeConfig",
     "DailyRuntimeOverrides",
+    "RetentionDays",
     "load_bench_local_env",
     "load_daily_runtime_config",
     "merge_local_env_defaults",
     "parse_shell_env_file",
     "prepend_sut_pythonpath",
+    "resolve_retention_days",
     "scoped_daily_env",
     "with_sut_pythonpath",
 ]

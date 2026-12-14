@@ -597,3 +597,14 @@ def test_summaries_share_one_parse_and_drop_all_question_arrays(tmp_path: Path) 
         assert "not-for-the-list" not in json.dumps(compact)
         assert report_projection.task_report_summary(tmp_path) == (82.5, 422, 422)
         read.assert_called_once()
+
+
+def test_routine_plan_safe_defaults() -> None:
+    daily_default = routine_plans.default_plan(routine_plans.plan_spec("daily"))
+    weekly_default = routine_plans.default_plan(routine_plans.plan_spec("weekly_locomo"))
+    assert daily_default["update_kit"] is False
+    assert daily_default["update_competitors"] is False
+    assert weekly_default["update_kit"] is False
+    assert weekly_default["update_competitors"] is False
+    assert daily_default["deadline_at"] == "08:00"
+    assert weekly_default["deadline_at"] == ""

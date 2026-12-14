@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +13,24 @@ from pathlib import Path
 from typing import Any
 
 from mem_eval_workbench.daily.telemetry_scope import telemetry_scope
+
+_TRANSIENT_400_PROVIDER_CODES = frozenset({20015})
+
+
+def _is_transient_provider_400(status_code: int, body: bytes) -> bool:
+    """Return True for known transient upstream HTTP 400 responses (e.g. SiliconFlow 20015)."""
+    if status_code != 400 or not body:
+        return False
+    try:
+        parsed = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    code = parsed.get("code")
+    if isinstance(code, bool):
+        return False
+    return code in _TRANSIENT_400_PROVIDER_CODES
 
 
 def _write_json_response(handler: BaseHTTPRequestHandler, code: int, body: bytes) -> None:
@@ -39,6 +58,8 @@ class CachedEmbeddingProxyOptions:
     dimensions: int = 1024
     timeout_seconds: float = 120.0
     api_key: str | None = None
+    transient_400_retries: int = 1
+    transient_400_delay_seconds: float = 0.5
 
 
 class CachedEmbeddingProxy:
@@ -57,6 +78,8 @@ class CachedEmbeddingProxy:
         self.event_log_path = opts.event_log_path
         self.scope_provider = opts.scope_provider
         self.timeout_seconds = opts.timeout_seconds
+        self.transient_400_retries = max(0, int(opts.transient_400_retries))
+        self.transient_400_delay_seconds = max(0.0, float(opts.transient_400_delay_seconds))
         self.api_key = (
             opts.api_key.strip()
             if opts.api_key is not None
@@ -116,12 +139,21 @@ class CachedEmbeddingProxy:
                 query_id=scope.get("query_id"),
                 top_k=scope.get("top_k"),
             ):
-                resp = self.transport.post_json(
-                    self.upstream_url,
-                    headers=headers,
-                    payload=payload,
-                    timeout=self.timeout_seconds,
-                )
+                attempts = 1 + self.transient_400_retries
+                resp: Any = None
+                for attempt in range(1, attempts + 1):
+                    resp = self.transport.post_json(
+                        self.upstream_url,
+                        headers=headers,
+                        payload=payload,
+                        timeout=self.timeout_seconds,
+                    )
+                    if attempt >= attempts or not _is_transient_provider_400(
+                        resp.status_code, resp.body
+                    ):
+                        break
+                    if self.transient_400_delay_seconds > 0:
+                        time.sleep(self.transient_400_delay_seconds)
             return resp.status_code, resp.body
         except Exception as exc:  # noqa: BLE001
             return 502, json.dumps({"error": f"{type(exc).__name__}: {exc}"}).encode()

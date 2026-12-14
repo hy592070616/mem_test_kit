@@ -10,13 +10,16 @@ import pytest
 
 from mem_eval.common.atomic_io import ensure_readable_dir
 from mem_eval.common.errors import ConfigError
+from mem_eval_workbench.daily import runner
 from mem_eval_workbench.daily.runtime_config import (
     DailyRuntimeOverrides,
+    RetentionDays,
     load_bench_local_env,
     load_daily_runtime_config,
     merge_local_env_defaults,
     parse_shell_env_file,
     prepend_sut_pythonpath,
+    resolve_retention_days,
     scoped_daily_env,
     with_sut_pythonpath,
 )
@@ -228,3 +231,37 @@ def test_bench_local_env_parsing_merging_and_readable_dir(tmp_path: Path) -> Non
         os.umask(prev_umask)
     assert stat.S_IMODE(readable.stat().st_mode) == 0o755
     assert stat.S_IMODE(readable.parent.stat().st_mode) == 0o755
+
+
+def test_resolve_retention_days_and_post_suite_pruning(tmp_path: Path) -> None:
+    assert resolve_retention_days({}) == RetentionDays(None, None, None)
+    assert resolve_retention_days({"DAILY_PRUNE_KEEP_DAYS": "7"}) == RetentionDays(7, 30, 3)
+    assert resolve_retention_days({"DAILY_PRUNE_KEEP_DAYS": "2"}) == RetentionDays(2, 30, 2)
+    assert resolve_retention_days(
+        {"DAILY_PRUNE_KEEP_DAYS": "7", "WEEKLY_PRUNE_KEEP_DAYS": "45"}
+    ) == RetentionDays(7, 45, 3)
+    assert resolve_retention_days(
+        {"DAILY_PRUNE_KEEP_DAYS": "7", "DAILY_WORKER_LOG_KEEP_DAYS": "0"}
+    ) == RetentionDays(7, 30, None)
+    assert resolve_retention_days(
+        {"DAILY_PRUNE_KEEP_DAYS": "7"}, prune_keep_days=0
+    ) == RetentionDays(None, None, None)
+    assert resolve_retention_days(
+        {"DAILY_PRUNE_KEEP_DAYS": "7"}, worker_log_keep_days=5
+    ) == RetentionDays(7, 30, 5)
+    with pytest.raises(ConfigError):
+        resolve_retention_days({"DAILY_PRUNE_KEEP_DAYS": "-1"})
+    with pytest.raises(ConfigError):
+        resolve_retention_days({"WEEKLY_PRUNE_KEEP_DAYS": "not-a-number"})
+
+    opts = runner.DailyRunOptions(
+        run_date="2026-12-14",
+        reports_root=tmp_path,
+        prune_keep_days=7,
+        weekly_prune_keep_days=30,
+        worker_log_keep_days=3,
+    )
+    summary: dict[str, object] = {}
+    runner._run_post_suite_pruning(tmp_path, opts, summary)  # pylint: disable=protected-access
+    assert "worker_log_prune" in summary
+    assert "retention_prune" in summary
