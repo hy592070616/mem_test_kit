@@ -115,6 +115,43 @@ export function initTaskPicker({ dom, taskEntries, entryById, onSelectTask }) {
   return { setTaskPopoverOpen, renderTaskTrigger };
 }
 
+function buildContextDatasetControl(ctx, store) {
+  const { dom, st } = ctx;
+  const dsKey = store.dataset || "";
+  const dsName = store.dataset_label || dsKey || "未分类";
+  if (st.allDatasets.length > 1 && typeof ctx.onSelectDataset === "function") {
+    const isQ = st.railMode === "questions" && st.allQuestionsIndex.length > 0;
+    const select = el("select", "", "mi-ctx-ds-select");
+    select.setAttribute("aria-label", "切换数据集");
+    select.title = `切换数据集（本任务共 ${st.allDatasets.length} 个数据集）`;
+    let hasCurrent = false;
+    for (const d of st.allDatasets) {
+      if (d.dataset === dsKey) hasCurrent = true;
+      const countText = isQ ? `${d.question_count} 题` : `${d.store_count} 样本`;
+      const opt = el("option", `数据集 ${d.dataset_label} (${countText})`);
+      opt.value = d.dataset;
+      select.append(opt);
+    }
+    if (!hasCurrent) {
+      const opt = el("option", `数据集 ${dsName}`);
+      opt.value = dsKey;
+      select.append(opt);
+    }
+    if (dom.railDataset?.value) {
+      const totalTxt = isQ ? `${st.allQuestionsIndex.length} 题` : `${st.allStores.length} 样本`;
+      const allOpt = el("option", `查看全部数据集 (${totalTxt})`);
+      allOpt.value = "";
+      select.append(allOpt);
+    }
+    select.value = dsKey;
+    select.onchange = () => ctx.onSelectDataset(select.value);
+    return select;
+  }
+  const dsBadge = el("span", `数据集 ${dsName}`, "mi-badge mi-ctx-ds");
+  dsBadge.title = `所属数据集：${dsName}`;
+  return dsBadge;
+}
+
 export function renderContextStrip(ctx, missingQuestion = null) {
   const { dom, st, focusQuestionInCurrentStore } = ctx;
   const { contextStrip } = dom;
@@ -137,16 +174,12 @@ export function renderContextStrip(ctx, missingQuestion = null) {
   if (!store) { contextStrip.hidden = true; return; }
   contextStrip.hidden = false;
 
-  const dsName = store.dataset_label || store.dataset || "未分类";
-  const dsBadge = el("span", `数据集 ${dsName}`, "mi-badge mi-ctx-ds");
-  dsBadge.title = st.allDatasets.length > 1
-    ? `当前选中样本所属数据集：${dsName}（本任务共含 ${st.allDatasets.length} 个数据集，可在左侧切换）`
-    : `所属数据集：${dsName}`;
+  const dsControl = buildContextDatasetControl(ctx, store);
 
   const identity = el("div", "", "mi-ctx-identity");
   identity.append(
     el("span", "当前选中", "mi-ctx-kicker"),
-    dsBadge,
+    dsControl,
     el("strong", `对话样本 ${store.sample ?? "—"}`, "mi-ctx-sample"),
     el("span", `${store.unit_count ?? "—"} 条记忆 · ${store.question_count ? `关联 ${store.question_count} 题` : "暂无关联题目"}`, "mi-ctx-meta"),
   );
@@ -159,7 +192,7 @@ export function renderContextStrip(ctx, missingQuestion = null) {
   detailsBody.append(el("span", "对话 ID", "muted"), el("code", store.name, "mi-ctx-hid"));
   if (store.report_index_range) detailsBody.append(el("span", `报告题号 ${store.report_index_range}`, "muted"));
   if (st.allDatasets.length > 1) {
-    detailsBody.append(el("span", `本任务共含 ${st.allDatasets.length} 个数据集，可在左侧筛选切换`, "muted"));
+    detailsBody.append(el("span", `本任务共含 ${st.allDatasets.length} 个数据集`, "muted"));
   }
   details.append(el("summary", "样本详情"), detailsBody);
 
@@ -236,6 +269,60 @@ export function renderRailDatasetOptions(ctx) {
   if (prev && [...dom.railDataset.options].some((o) => o.value === prev)) dom.railDataset.value = prev;
 }
 
+export function filterRailItems(st, { railMode = st.railMode, dataset = "", onlyFailed = false, rawKw = "" } = {}) {
+  const isQ = railMode === "questions" && st.allQuestionsIndex.length > 0;
+  const trimmed = String(rawKw || "").trim();
+  const kw = trimmed.toLowerCase();
+  const idxNum = parseReportIndexQuery(trimmed);
+  const items = isQ
+    ? st.allQuestionsIndex.filter((q) => {
+        if (onlyFailed && !q.failed) return false;
+        if (dataset && q.dataset !== dataset) return false;
+        if (kw) {
+          if (idxNum !== null) {
+            if (q.index === idxNum) return true;
+            if (trimmed.startsWith("#")) return false;
+          }
+          const hay = `#${q.index} ${q.query_id} ${q.question} ${q.history_id} ${q.dataset} ${q.dataset_label} ${q.diagnosis_label} 样本#${q.sample ?? ""}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      })
+    : st.allStores.filter((s) => {
+        if (onlyFailed && !(s.failed_count > 0)) return false;
+        if (dataset && s.dataset !== dataset) return false;
+        if (kw) {
+          if (idxNum !== null) {
+            const matchIdx = Array.isArray(s.report_indices) && s.report_indices.includes(idxNum);
+            if (matchIdx || s.sample === idxNum) return true;
+            if (trimmed.startsWith("#")) return false;
+          }
+          const extra = st.storeQuestionsBlob?.get(s.id) || "";
+          const hay = `${s.name} ${s.dataset || ""} ${s.dataset_label || ""} #${s.sample ?? ""} ${s.report_index_range || ""} ${s.sample_question || ""} ${s.sample_query_id || ""} ${s.sample_diagnosis || ""} ${extra}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      });
+  return { isQ, items };
+}
+
+export function findSelectionRailIndex(st, items, isQ) {
+  if (isQ) {
+    return items.findIndex((q) => q.query_id === st.activeQueryId && (q.store_id === st.activeStoreId || (!q.has_snapshot && !st.activeStoreId)));
+  }
+  return items.findIndex((s) => s.id === st.activeStoreId);
+}
+
+export function isSelectionInRailItems(st, items, isQ) {
+  return findSelectionRailIndex(st, items, isQ) >= 0;
+}
+
+export function pickBestRailTarget(items, isQ) {
+  if (!items.length) return null;
+  if (isQ) return items.find((q) => q.has_snapshot && q.failed) || items.find((q) => q.has_snapshot) || items[0];
+  return items.find((s) => s.failed_count > 0) || items[0];
+}
+
 export function renderRail(ctx) {
   const { dom, st } = ctx;
   dom.railTotal.textContent = String(st.allStores.length);
@@ -245,49 +332,18 @@ export function renderRail(ctx) {
     if (b.dataset.railMode === "questions") b.disabled = st.allQuestionsIndex.length === 0;
   });
 
-  const isQ = st.railMode === "questions" && st.allQuestionsIndex.length > 0;
+  const rawKw = (dom.railSearch.value || "").trim();
+  const ds = dom.railDataset.value || "";
+  const onlyFailed = dom.railFailedOnly.checked;
+  const { isQ, items } = filterRailItems(st, { railMode: st.railMode, dataset: ds, onlyFailed, rawKw });
+
   const failedCount = isQ
     ? st.allQuestionsIndex.filter((q) => q.failed).length
     : st.allStores.filter((s) => s.failed_count > 0).length;
   dom.railFailedBadge.textContent = String(failedCount);
   dom.railFailedBadge.classList.toggle("is-zero", failedCount === 0);
   dom.railFailedOnly.disabled = failedCount === 0;
-
-  const rawKw = (dom.railSearch.value || "").trim();
-  const kw = rawKw.toLowerCase();
-  const idxNum = parseReportIndexQuery(rawKw);
-  const ds = dom.railDataset.value || "";
-  const onlyFailed = dom.railFailedOnly.checked;
-
-  const items = isQ
-    ? st.allQuestionsIndex.filter((q) => {
-        if (onlyFailed && !q.failed) return false;
-        if (ds && q.dataset !== ds) return false;
-        if (kw) {
-          if (idxNum !== null) {
-            if (q.index === idxNum) return true;
-            if (rawKw.startsWith("#")) return false;
-          }
-          const hay = `#${q.index} ${q.query_id} ${q.question} ${q.history_id} ${q.dataset} ${q.dataset_label} ${q.diagnosis_label} 样本#${q.sample ?? ""}`.toLowerCase();
-          if (!hay.includes(kw)) return false;
-        }
-        return true;
-      })
-    : st.allStores.filter((s) => {
-        if (onlyFailed && !(s.failed_count > 0)) return false;
-        if (ds && s.dataset !== ds) return false;
-        if (kw) {
-          if (idxNum !== null) {
-            const matchIdx = Array.isArray(s.report_indices) && s.report_indices.includes(idxNum);
-            if (matchIdx || s.sample === idxNum) return true;
-            if (rawKw.startsWith("#")) return false;
-          }
-          const extra = st.storeQuestionsBlob.get(s.id) || "";
-          const hay = `${s.name} ${s.dataset || ""} ${s.dataset_label || ""} #${s.sample ?? ""} ${s.report_index_range || ""} ${s.sample_question || ""} ${s.sample_query_id || ""} ${s.sample_diagnosis || ""} ${extra}`.toLowerCase();
-          if (!hay.includes(kw)) return false;
-        }
-        return true;
-      });
+  if (dom.railClear) dom.railClear.hidden = !(ds || rawKw || onlyFailed);
 
   if (!items.length) {
     const runningEntry = ctx.entryById?.get(dom.taskSel.value);

@@ -47,13 +47,14 @@ export function inspectorShellHtml(initialTask, taskCount) {
             </div>
             <div class="mi-rail-filters">
               <input type="search" id="mi-rail-search" placeholder="搜 #题号 / query_id / 题干 / 样本…" aria-label="筛选题目或对话样本" />
+              <select id="mi-rail-dataset" aria-label="按数据集筛选"><option value="">全部数据集</option></select>
               <div class="mi-rail-subrow">
-                <select id="mi-rail-dataset" aria-label="按数据集筛选"><option value="">全部数据集</option></select>
                 <label class="switch-inline mi-rail-switch" title="仅显示错题或含错题的样本">
                   <span class="memory-switch"><input type="checkbox" role="switch" id="mi-rail-failed-only" /><span aria-hidden="true"></span></span>
                   <span>仅错题</span>
                   <span id="mi-rail-failed-badge" class="explorer-failed-badge is-zero">0</span>
                 </label>
+                <button type="button" id="mi-rail-clear" class="mi-rail-clear" hidden>清空筛选</button>
               </div>
             </div>
           </div>
@@ -99,7 +100,7 @@ export function queryInspectorDom(main) {
     contextStrip: q("#mi-context-strip"), mcpHost: q("#mi-mcp-host"), bodyEl: q("#mi-body"),
     railModeEl: q("#mi-rail-mode"), railTotal: q("#mi-rail-total"), railQTotal: q("#mi-rail-q-total"),
     railFailedOnly: q("#mi-rail-failed-only"), railFailedBadge: q("#mi-rail-failed-badge"),
-    railSearch: q("#mi-rail-search"), railDataset: q("#mi-rail-dataset"), railList: q("#mi-rail-list"),
+    railSearch: q("#mi-rail-search"), railDataset: q("#mi-rail-dataset"), railClear: q("#mi-rail-clear"), railList: q("#mi-rail-list"),
     railPager: q("#mi-rail-pager"), badgeQ: q("#mi-badge-questions"), badgeR: q("#mi-badge-records"),
     diagSlot: q("#mi-diag-slot"), splitEl: q("#mi-split"), listCol: q("#mi-list-col"),
     inspectorCol: q("#mi-inspector-col"), logsPane: q("#mi-logs-pane"), diagPane: q("#mi-diag-pane"),
@@ -218,6 +219,7 @@ export async function loadTask(ctx, wantedStore, wantedHistory, wantedQuery, wan
   Object.assign(st, { allStores: [], allQuestionsIndex: [], allDatasets: [], railPage: 0 });
   dom.railSearch.value = "";
   dom.railFailedOnly.checked = false;
+  if (dom.railClear) dom.railClear.hidden = true;
   dom.reportLink.hidden = true;
   dom.contextStrip.hidden = true;
   dom.railDataset.innerHTML = `<option value="">全部数据集</option>`;
