@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from mem_eval_workbench.reporting.migrations import is_smoke_run
+
 _FILE_CACHE_MAX_ENTRIES = 4096
 _DIR_TTL_DEFAULT_SECONDS = 5.0
 _CUTOFF_RE = re.compile(r"_top(\d+)$", re.IGNORECASE)
@@ -243,7 +245,12 @@ def _make_queued_target(
         "selection_key": "",
         "cutoff": cutoff,
         "is_official_main": bool(meta.get("is_official_main", True)),
-        "is_smoke": str(meta.get("sampling_preset") or "") == "smoke_8",
+        "is_smoke": bool(meta.get("targeted"))
+        or is_smoke_run(
+            run_dir_name=run_name,
+            selection_key="selection",
+            planned_questions=meta.get("question_count"),
+        ),
         "is_formal_daily": False,
         "profile_id": run_name,
         "status": "queued",

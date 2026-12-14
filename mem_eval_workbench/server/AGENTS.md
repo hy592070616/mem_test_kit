@@ -16,8 +16,8 @@
 
 ## 行为铁律
 
-- `services/routine_plans.py` 管理两套计划和各自的定时历史。手动执行不得修改定时历史。批次的 `routine_plan` 表示计划归属，`trigger` 表示实际触发方式，历史来源由 `daily/routine_origin.py` 只读解析。
-- 计划、手动批次和对比实验共用启动锁。周评必须使用 `locomo_refined_full` 且 `is_official_main=false`。
+- `services/routine_plans.py` 管理两套计划和各自的定时历史。定时与手动执行均读取已保存的选题、运行方案和代码来源。评测工具版本由服务启动时的 Git 信息锁定，禁止用临时参数覆盖计划。手动执行不得修改定时历史。批次的 `routine_plan` 表示计划归属，`trigger` 表示实际触发方式，历史来源由 `daily/routine_origin.py` 只读解析。
+- 计划、手动批次和对比实验共用启动锁。周评必须使用 LoCoMo Refined 全量题库的明确配额且 `is_official_main=false`。
 - 报告目录、趋势 API 和趋势文件支持 `period=daily|weekly`。指定周期时使用该计划的报告摘要实时构建，周评含定时与补跑，排除对比实验和冒烟批次。
 - 趋势图与归档共享按文件版本缓存的摘要，大报告只解析摘要需要的字段。记忆检视优先读取历史快照头部，缺少计数或布局不匹配时从完整 JSON 提取元数据。详情接口仍需校验任务和 scope。
 

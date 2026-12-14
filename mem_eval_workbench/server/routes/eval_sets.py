@@ -1,4 +1,4 @@
-"""Targeted evaluation sets and sampling preset routes."""
+"""Targeted evaluation sets and question previews."""
 
 from __future__ import annotations
 
@@ -14,13 +14,6 @@ from mem_eval_workbench.server.schemas.eval_sets import (
 from mem_eval_workbench.server.services import sampling_service
 
 router = APIRouter(tags=["eval_sets"])
-
-
-@router.get("/api/sampling/presets")
-def get_sampling_presets(request: Request) -> dict[str, Any]:
-    """List available sampling presets and question counts."""
-    wb = get_workbench(request)
-    return {"presets": sampling_service.catalog(wb.kit_root)}
 
 
 @router.get("/api/eval-sets/questions")

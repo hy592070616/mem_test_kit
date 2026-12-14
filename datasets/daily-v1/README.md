@@ -75,6 +75,6 @@ LoCoMo 的 `question_time` 为 `null`，题目可使用整段对话。首场对�
 
 ## LoCoMo Refined 的 500 道题
 
-正式日评预设 `daily_1152` 和完整预设 `full` 使用相同的 500 个 LoCoMo 题号。单事实回忆 190 题、多事实综合 128 题、时间推理 134 题、隐含信息推理 48 题，覆盖 6 段完整对话。原题包的 60 题全部保留。用固定版本的原始数据、上述配额和来源选择键 `daily-v1-422:locomo_refined` 即可复算题号。
+日评初始选题配置 `configs/sampling/selection.yml` 包含题包中的全部 500 个 LoCoMo 题号。单事实回忆 190 题、多事实综合 128 题、时间推理 134 题、隐含信息推理 48 题，覆盖 6 段完整对话。原题包的 60 题全部保留。用固定版本的原始数据、上述配额和来源选择键 `daily-v1-422:locomo_refined` 即可复算题号。
 
-新增历史的 `source_artifact_sha256` 是上游 `conversations.jsonl` 对应会话行解析为规范 JSON 后的 SHA-256。题包沿用原来的问答提示配置，日评运行使用预设中声明的 `daily-native-v1`。题包清单按来源、历史 ID 和题号排序，从包内历史、题目和来源诊断重算选择摘要。
+新增历史的 `source_artifact_sha256` 是上游 `conversations.jsonl` 对应会话行解析为规范 JSON 后的 SHA-256。题包沿用原来的问答提示配置，日评运行使用选题文件中声明的 `daily-native-v1`。题包清单按来源、历史 ID 和题号排序，从包内历史、题目和来源诊断重算选择摘要。

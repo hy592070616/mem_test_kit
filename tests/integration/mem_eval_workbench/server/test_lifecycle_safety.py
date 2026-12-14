@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from mem_eval.common.atomic_io import file_lock
 from mem_eval_workbench.server import WorkbenchConfig, create_app
+from mem_eval_workbench.server.config import default_kit_root
 from mem_eval_workbench.server.errors import ConflictError
 from mem_eval_workbench.server.services import (
     daily_live,
@@ -48,6 +49,9 @@ def _task(root: Path, tid: str, **fields: object) -> Path:
     folder.mkdir(parents=True)
     task_store.write_json(folder / "task.json", {"id": tid, **fields})
     return folder
+
+
+ONE_SAMPLE = {"view": "dataset", "quotas": {"timlmembench_zh": {"forget_compliance": 1}}}
 
 
 def test_stale_mirror_stop_never_signals_a_different_batch(tmp_path: Path) -> None:
@@ -96,7 +100,7 @@ def test_stopping_batch_keeps_its_slot_until_runner_exits_and_unlocks(
 def test_spawn_error_does_not_permanently_reserve_the_daily_slot(tmp_path: Path) -> None:
     reports = tmp_path / "reports"
     context = daily_trigger_service.DailyRunLaunchContext(
-        bench=tmp_path, sut=tmp_path, kit=tmp_path, batch_id=BATCH
+        bench=tmp_path, sut=tmp_path, kit=default_kit_root(), batch_id=BATCH
     )
     with (
         patch("subprocess.Popen", side_effect=OSError("could not spawn")),
@@ -106,7 +110,7 @@ def test_spawn_error_does_not_permanently_reserve_the_daily_slot(tmp_path: Path)
         daily_trigger_service.start_daily_run(reports, {}, context)
     assert not daily_live.get_daily_run_status(reports)["active"]
     retry = daily_trigger_service.DailyRunLaunchContext(
-        bench=tmp_path, sut=tmp_path, kit=tmp_path, batch_id="2026-12-13"
+        bench=tmp_path, sut=tmp_path, kit=default_kit_root(), batch_id="2026-12-13"
     )
     with patch("subprocess.Popen", return_value=SimpleNamespace(pid=PID)):
         assert daily_trigger_service.start_daily_run(reports, {}, retry)["started"]
@@ -115,7 +119,7 @@ def test_spawn_error_does_not_permanently_reserve_the_daily_slot(tmp_path: Path)
 def test_profile_state_write_failure_after_spawn_preserves_batch(tmp_path: Path) -> None:
     reports = tmp_path / "reports"
     context = daily_trigger_service.DailyRunLaunchContext(
-        bench=tmp_path, sut=tmp_path, kit=tmp_path, batch_id=BATCH
+        bench=tmp_path, sut=tmp_path, kit=default_kit_root(), batch_id=BATCH
     )
     replace = os.replace
     with (
@@ -123,7 +127,7 @@ def test_profile_state_write_failure_after_spawn_preserves_batch(tmp_path: Path)
         patch.object(
             daily_trigger_service,
             "synthesize_profile_suite",
-            return_value=(tmp_path / "suite.yml", ["test"], {}, "custom"),
+            return_value=(tmp_path / "suite.yml", ["test"], {}),
         ),
         patch("shutil.rmtree") as delete,
     ):
@@ -141,7 +145,11 @@ def test_profile_state_write_failure_after_spawn_preserves_batch(tmp_path: Path)
 
 
 def test_concurrent_starts_respect_single_slot_while_first_pid_is_pending(tmp_path: Path) -> None:
-    config = {"sample": "mini", "subject_id": "agent_memory", "backend_mode": "ephemeral-docker"}
+    config = {
+        "sample": ONE_SAMPLE,
+        "subject_id": "agent_memory",
+        "backend_mode": "ephemeral-docker",
+    }
     drafts = [_task(tmp_path, key * 32, status="draft", config=config) for key in "ab"]
     options = task_service.TaskStartOptions(
         bench=tmp_path, sut=tmp_path, revision="test", config=config, max_concurrent=1

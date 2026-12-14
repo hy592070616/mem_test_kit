@@ -6,6 +6,7 @@ const {batch, openPage, origin, python, workbench} = require("./workbench_fixtur
 for (const expanded of [false, true]) {
   test(`live progress preserves focus and report selection (schedule expanded=${expanded})`, async t => {
     const {page, advance} = await workbench(t, 1440, expanded ? "tasks?schedule=1" : "tasks");
+    if (expanded) await page.locator('[data-routine-edit="daily"]').click();
     const progress = page.locator(".tree-live-row");
     await progress.getByText("1/100", {exact: true}).waitFor();
     await page.locator("#compare-mode-toggle").click();
@@ -56,8 +57,8 @@ test("all subject filters fit on the narrow launch page", async t => {
   assert.ok(right <= 321, `last filter ends at ${right}px on a 320px viewport`);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.locator('.launch-modes a[href*="weekly_locomo"]').click();
-  await page.locator(".routine-launch").waitFor();
-  assert.equal(await page.locator("#launch-form").count(), 0);
+  await page.locator('[data-routine-edit="weekly_locomo"]').click();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 });
 
 test("offline question paging, sorting, filtering and CSV operate on all matching rows", async t => {

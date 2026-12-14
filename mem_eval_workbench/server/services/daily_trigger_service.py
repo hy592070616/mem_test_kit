@@ -32,7 +32,7 @@ from mem_eval_workbench.server.services import (
     daily_index,
     daily_live,
     daily_process,
-    routine_plans,
+    sampling_service,
     task_store,
 )
 from mem_eval_workbench.server.services.daily_suite_builder import (
@@ -74,10 +74,9 @@ def get_trigger_defaults(
     *,
     task_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Return trigger UI defaults (targets, presets, recent sources, default ref)."""
+    """Return trigger UI defaults (targets, recent sources, default ref)."""
     return {
         "available_targets": available_daily_targets(kit, task_root=task_root),
-        "sampling_presets": routine_plans.all_sampling_presets(),
         "recent_sources": _load_recent_sources(reports_root),
         "default_repo_url": DEFAULT_SUT_REPO,
         "default_ref": DEFAULT_SUT_REF,
@@ -147,6 +146,7 @@ class DailyRunLaunchContext:
     triggered_by: str = "console"
     trigger_source: str = SOURCE_MANUAL
     routine_plan: str = ""
+    kit_source: Mapping[str, str] | None = None
     trigger: str = TRIGGER_MANUAL
     credential: str = ""
     is_sweep: bool = False
@@ -172,6 +172,18 @@ def start_daily_run(
     context: DailyRunLaunchContext,
 ) -> dict[str, Any]:
     """Start an asynchronous daily evaluation suite batch via ``mem-daily run``."""
+    if context.routine_plan:
+        from mem_eval_workbench.daily.routine_sources import freeze_code, validate_code
+
+        code = validate_code(payload)
+        payload = {**payload, **code, "routine_code": freeze_code(context.kit_source or {}, code)}
+    if payload.get("suite_config") and payload.get("sample") is not None:
+        raise ValueError("外部套件与选题配置不可同时提交")
+    if not (payload.get("suite_config") or context.suite_config):
+        selected = payload.get("sample")
+        if selected is None:
+            selected = sampling_service.catalog(context.kit)["initial"]
+        payload = {**payload, "sample": sampling_service.validate_sample(selected, kit=context.kit)}
     root = ensure_readable_dir(Path(reports_root).resolve())
     with file_lock(root / ".daily-launch.lock"):
         batch_dir = _reserve_batch(root, context)
@@ -197,8 +209,12 @@ def _spawn_batch(
     log_path = batch_dir / "daily-trigger.log"
     targets = list(payload.get("targets") or [])
     repo_url, ref, sut_mr = _extract_sut_fields(payload)
-    _record_recent_source(root, repo_url, f"PR#{sut_mr}" if sut_mr else ref)
-    sampling_preset = str(payload.get("sampling_preset") or "daily_1152")
+    display_ref = f"PR#{sut_mr}" if sut_mr.isdigit() else sut_mr or ref
+    if not context.routine_plan:
+        _record_recent_source(root, repo_url, display_ref)
+    sample = payload.get("sample")
+    count = sampling_service.sample_count(sample) if sample else None
+    targeted = bool(sample and sample.get("kind") == "targeted")
     deadline_at = str(payload.get("deadline_at") or context.deadline_at or "").strip()
     routine_plan = context.routine_plan if context.routine_plan in PLAN_IDS else ""
     trigger = context.trigger if context.trigger in TRIGGERS else TRIGGER_MANUAL
@@ -209,13 +225,15 @@ def _spawn_batch(
         and repo_url == DEFAULT_SUT_REPO
         and ref == DEFAULT_SUT_REF
         and not sut_mr
-        and sampling_preset in {"daily_1152", "daily_862", "daily_422"}
+        and not targeted
+        and count is not None
+        and not daily_index.is_smoke_or_mini_run("", "selection", count)
     )
     started_at = task_store.now_iso()
     sut_info = {
         "repo_url": repo_url,
         "repo_label": short_repo_label(repo_url),
-        "ref": f"PR#{sut_mr}" if sut_mr else ref,
+        "ref": display_ref,
         "sut_mr": sut_mr,
         "commit": "",
         "short_commit": "",
@@ -227,7 +245,8 @@ def _spawn_batch(
         "triggered_by": context.triggered_by,
         "is_official_main": is_official,
         "is_sweep": bool(payload.get("is_sweep", context.is_sweep)),
-        "sampling_preset": sampling_preset,
+        "question_count": count,
+        "targeted": targeted,
         "deadline_at": deadline_at,
         "started_at": started_at,
         "sut_source": sut_info,
@@ -242,7 +261,10 @@ def _spawn_batch(
     suite_meta_dir = ensure_readable_dir(batch_dir / ".console-suite")
     atomic_write_json(suite_meta_dir / "suite.json", meta, mode=0o644)
     env = daily_process.build_daily_spawn_env(context, root, deadline_at=deadline_at)
-    if "update_competitors" in payload:
+    if context.routine_plan:
+        env["MINI8_KIT"] = str(context.kit.resolve())
+        env["MINI8_KIT_REV"] = payload["routine_code"]["kit"]["commit"]
+    elif "update_competitors" in payload:
         env["DAILY_UPDATE_COMPETITORS"] = str(bool(payload["update_competitors"])).lower()
     cmd = daily_process.build_daily_cli_cmd(
         root=root,
@@ -309,7 +331,7 @@ def _spawn_profiles(
     launch_spec: ProfileSuiteLaunchSpec,
 ) -> dict[str, Any]:
     try:
-        suite_yml, target_ids, extra_env, sample_preset = synthesize_profile_suite(
+        suite_yml, target_ids, extra_env = synthesize_profile_suite(
             batch_dir,
             system_profiles,
             context=context,
@@ -340,7 +362,7 @@ def _spawn_profiles(
         {
             "targets": target_ids,
             "deadline_at": context.deadline_at,
-            "sampling_preset": sample_preset,
+            "sample": launch_spec.sample,
             "sut_source": launch_spec.sut_source_cfg or {},
             "is_official_main": False,
             "is_sweep": context.is_sweep,

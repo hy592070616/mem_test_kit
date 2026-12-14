@@ -4,7 +4,7 @@ import { api, getDefaults } from "../core/api.js";
 import { readViewCache, writeViewCache } from "../core/cache.js";
 import { applyProgressWidths, badge, btn, confirmModal, empty, header, metric, notify, storageLink } from "../core/dom.js";
 import {
-  batchKindInfo, batchPresetLabel, escapeHTML, fmtMs, fmtSec,
+  batchKindInfo, batchSampleLabel, escapeHTML, fmtMs, fmtSec,
   formatClockDuration, percent, statusLabels, time,
 } from "../core/format.js";
 import { getMain, scheduleVisiblePoll, startLiveClockTicker, state, triggerRoute } from "../core/state.js";
@@ -42,12 +42,12 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
 
   const src = b.sut_source || {};
   const info = batchKindInfo(b);
-  const presetText = batchPresetLabel(b, true);
-  const subText = [info.subtitle, presetText].filter(Boolean).join(" · ");
+  const sampleText = batchSampleLabel(b);
+  const subText = [info.subtitle, sampleText].filter(Boolean).join(" · ");
   const isProtectedFormal = Boolean(b.is_formal_daily && Number(b.completed_targets || 0) > 0);
   const actionsHtml =
     (b.has_summary ? `<a class="btn primary" href="${escapeHTML(b.summary_url)}" target="_blank" rel="noopener noreferrer">${b.is_formal_daily ? "当日汇总对比 ↗" : "批次汇总对比 ↗"}</a>` : "") +
-    (!info.isProfileSuite ? btn("#/tasks?schedule=1", "定时评测") : "") +
+    (!info.isProfileSuite ? btn("#/tasks?schedule=1", "定时任务管理") : "") +
     (b.active && b.can_stop ? '<button type="button" id="suite-stop" class="danger-btn">优雅停止</button>' : "") +
     (!b.active ? `<button type="button" id="suite-delete" class="danger-btn">${isProtectedFormal ? "删除正式基线" : "删除批次"}</button>` : "");
 
@@ -119,7 +119,7 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
        <dt>开始 / 结束</dt><dd>${time(b.started_at)} / ${time(b.ended_at)}</dd>
        ${b.deadline_at ? `<dt>截止时间</dt><dd>${remainingHtml}</dd>` : ""}
        <dt>代码来源</dt><dd><code>${escapeHTML(src.repo_label || "openJiuwen/agent-memory")}</code>${src.ref ? ` @ <code>${escapeHTML(src.ref)}</code>` : ""}${src.short_commit ? ` · <code>${escapeHTML(src.short_commit)}</code>` : ""} <span class="branch-pill${b.is_formal_daily ? " official" : ""}">${b.is_formal_daily ? "纳入官方主趋势" : "与官方主趋势隔离"}</span></dd>
-       <dt>采样档位</dt><dd>${escapeHTML(presetText)}</dd>
+       <dt>评测题集</dt><dd>${escapeHTML(sampleText)}</dd>
        ${cacheTextParts.length ? `<dt>缓存命中率</dt><dd>${escapeHTML(cacheTextParts.join(" · "))}</dd>` : ""}
      </dl></section>
      <section class="panel"><div class="rowhead"><h2>各目标报告与指标</h2></div>

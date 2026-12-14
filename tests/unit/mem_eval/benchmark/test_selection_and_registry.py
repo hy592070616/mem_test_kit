@@ -260,14 +260,16 @@ def test_parse_sampling_config_and_repo_templates() -> None:
     assert requests["personamem"].context_profile_id == "32k"
     assert requests["personamem"].options["profile_policy"] == "dialogue_only"
 
-    daily_raw = (_CONFIGS_DIR / "multi_dataset_sampling.daily.yml").read_text(encoding="utf-8")
+    daily_raw = (_CONFIGS_DIR / "selection.yml").read_text(encoding="utf-8")
     daily_reqs = parse_sampling_config(yaml.safe_load(daily_raw))
     totals: Counter[str] = Counter()
     for req in daily_reqs.values():
         totals.update(req.family_query_quotas)
-    assert dict(totals) == {family.value: 30 for family in TaskFamily}
-    assert sum(totals.values()) == 390
-    assert daily_reqs["beam"].selection_key == "daily-v1:beam"
+    assert set(totals) == {family.value for family in TaskFamily}
+    assert sum(totals.values()) == 1152
+    assert sum(daily_reqs["locomo_refined"].family_query_quotas.values()) == 500
+    for src in ("locomo_refined", "personamem", "beam", "longmemeval"):
+        assert daily_reqs[src].selection_key == f"daily-v1-422:{src}"
     assert daily_reqs["personamem"].options["qa_prompt_profile"] == DAILY_NATIVE_PROFILE_ID
 
     with pytest.raises(SourceRegistryError):
@@ -281,54 +283,8 @@ def test_parse_sampling_config_and_repo_templates() -> None:
         req.options["qa_prompt_profile"] == AML_COMPETITION_PROFILE_ID for req in aml_reqs.values()
     )
 
-    cfg_422 = yaml.safe_load(
-        (_CONFIGS_DIR / "multi_dataset_sampling.daily-422.yml").read_text(encoding="utf-8")
-    )
-    assert (
-        sum(sum(r.family_query_quotas.values()) for r in parse_sampling_config(cfg_422).values())
-        == 422
-    )
 
-    cfg_444 = yaml.safe_load(
-        (_CONFIGS_DIR / "multi_dataset_sampling.daily-444.yml").read_text(encoding="utf-8")
-    )
-    assert (
-        sum(sum(r.family_query_quotas.values()) for r in parse_sampling_config(cfg_444).values())
-        == 444
-    )
-
-
-@pytest.mark.parametrize(("previous", "expanded"), [(422, 862), (444, 884)])
-def test_daily_locomo_expansion_preserves_selection_keys(previous: int, expanded: int) -> None:
-    def read_preset(size: int) -> dict[str, SourceSelectionRequest]:
-        path = _CONFIGS_DIR / f"multi_dataset_sampling.daily-{size}.yml"
-        return parse_sampling_config(yaml.safe_load(path.read_text(encoding="utf-8")))
-
-    before, after = read_preset(previous), read_preset(expanded)
-    assert before.keys() == after.keys()
-    assert sum(sum(req.family_query_quotas.values()) for req in after.values()) == expanded
-    for source_id, request in after.items():
-        if source_id == "locomo_refined":
-            assert request.selection_key == "daily-v1-422:locomo_refined"
-            assert sum(request.family_query_quotas.values()) == 500
-        else:
-            assert request.family_query_quotas == before[source_id].family_query_quotas
-            if source_id in {"personamem", "beam", "longmemeval"}:
-                assert request.selection_key == before[source_id].selection_key
-
-
-def test_all_daily_presets_share_daily_422_core_selection_keys() -> None:
-    core_sources = ("locomo_refined", "longmemeval", "personamem", "beam")
-    for size in (422, 444, 862, 884, 1152, 1174):
-        path = _CONFIGS_DIR / f"multi_dataset_sampling.daily-{size}.yml"
-        requests = parse_sampling_config(yaml.safe_load(path.read_text(encoding="utf-8")))
-        for source_id in core_sources:
-            assert requests[source_id].selection_key == f"daily-v1-422:{source_id}", (
-                f"daily-{size} drifted selection_key for {source_id}"
-            )
-
-
-def test_perltqa_daily_presets_retain_curated_questions() -> None:
+def test_perltqa_daily_selection_retains_curated_questions() -> None:
     source_id = "perltqa_zh"
     catalog = Path("datasets/daily-v1")
     source = DailyV1CatalogSource(source_id=source_id, catalog_root=catalog)
@@ -339,20 +295,12 @@ def test_perltqa_daily_presets_retain_curated_questions() -> None:
         if key.startswith(f"{source_id}:")
     }
     assert len(original) == 10
-    current_sets = []
-    for size in (422, 444, 862, 884, 1152, 1174):
-        path = _CONFIGS_DIR / f"multi_dataset_sampling.daily-{size}.yml"
-        requests = parse_sampling_config(yaml.safe_load(path.read_text(encoding="utf-8")))
-        assert sum(sum(req.family_query_quotas.values()) for req in requests.values()) == size
-        selected = source.materialize(requests[source_id])
-        query_ids = {q.query_id for q in selected.queries}
-        if size in (1152, 1174):
-            assert original < query_ids and len(query_ids) == 300
-            assert sorted(Counter(q.history_id for q in selected.queries).values()) == [150, 150]
-            current_sets.append(query_ids)
-        else:
-            assert query_ids == original
-    assert current_sets[0] == current_sets[1]
+    path = _CONFIGS_DIR / "selection.yml"
+    requests = parse_sampling_config(yaml.safe_load(path.read_text(encoding="utf-8")))
+    selected = source.materialize(requests[source_id])
+    query_ids = {q.query_id for q in selected.queries}
+    assert original < query_ids and len(query_ids) == 300
+    assert sorted(Counter(q.history_id for q in selected.queries).values()) == [150, 150]
 
 
 def test_targeted_sampling_config_validation() -> None:

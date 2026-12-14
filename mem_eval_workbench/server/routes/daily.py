@@ -106,17 +106,20 @@ def get_daily_runs(request: Request) -> dict[str, Any]:
 
 @router.post("/api/daily/runs", status_code=status.HTTP_202_ACCEPTED)
 def post_daily_runs_start(request: Request, body: DailyRunStartRequest) -> dict[str, Any]:
-    """Launch a manual run, optionally using a plan's defaults and one-off overrides."""
+    """Start an independent batch or run a saved plan without overrides."""
     wb = get_workbench(request)
     payload = body.model_dump(exclude_none=True, exclude={"routine_plan"})
+    if "sampling_preset" in payload:
+        raise ValueError("请直接提交选题配置")
     if body.routine_plan:
+        if payload:
+            raise ValueError("定时任务只能使用已保存的配置，请先保存修改")
         payload = routine_plans.manual_run_payload(
             wb.daily_reports,
             body.routine_plan,
             available_targets=daily_suite_builder.available_daily_targets(
                 wb.kit_root, task_root=wb.root
             ),
-            overrides=payload,
         )
     return daily_trigger_service.start_daily_run(
         wb.daily_reports,
@@ -127,6 +130,7 @@ def post_daily_runs_start(request: Request, body: DailyRunStartRequest) -> dict[
             sut=wb.sut,
             triggered_by=remote_user(request) or "console",
             routine_plan=body.routine_plan,
+            kit_source=wb.kit_source,
             credential=wb.credential,
         ),
     )
@@ -166,7 +170,7 @@ def delete_daily_run(
 
 @router.get("/api/daily/trigger-defaults")
 def get_daily_trigger_defaults(request: Request) -> dict[str, Any]:
-    """Return available targets, presets, and default SUT source for daily triggers."""
+    """Return available targets and default SUT source for daily triggers."""
     wb = get_workbench(request)
     return daily_trigger_service.get_trigger_defaults(
         wb.daily_reports,

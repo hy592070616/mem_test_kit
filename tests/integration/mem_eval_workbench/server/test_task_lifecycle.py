@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 from mem_eval_workbench.server import WorkbenchConfig, create_app
 from mem_eval_workbench.server.services import task_executor, task_store
 
+ONE_SAMPLE = {"view": "dataset", "quotas": {"timlmembench_zh": {"forget_compliance": 1}}}
+
 SAME_ORIGIN = {"Origin": "http://testserver"}
 
 
@@ -78,14 +80,14 @@ def test_task_crud_start_conflict_stop_reports_and_delete(tmp_path: Path) -> Non
     client = TestClient(create_app(cfg))
 
     created = client.post(
-        "/api/tasks", json={"name": "Task One", "sample": "one"}, headers=SAME_ORIGIN
+        "/api/tasks", json={"name": "Task One", "sample": ONE_SAMPLE}, headers=SAME_ORIGIN
     )
     assert created.status_code == 201
     t1 = created.json()["id"]
 
     saved = client.post(
         f"/api/tasks/{t1}/save",
-        json={"name": "Task One Edited", "sample": "one", "cutoff": 15},
+        json={"name": "Task One Edited", "sample": ONE_SAMPLE, "cutoff": 15},
         headers=SAME_ORIGIN,
     )
     assert saved.status_code == 200
@@ -100,7 +102,7 @@ def test_task_crud_start_conflict_stop_reports_and_delete(tmp_path: Path) -> Non
 
         # Second task hits max_concurrent=1 -> 409 Conflict
         t2 = client.post(
-            "/api/tasks", json={"name": "Task Two", "sample": "one"}, headers=SAME_ORIGIN
+            "/api/tasks", json={"name": "Task Two", "sample": ONE_SAMPLE}, headers=SAME_ORIGIN
         ).json()["id"]
         blocked = client.post(f"/api/tasks/{t2}/start", json={}, headers=SAME_ORIGIN)
         assert blocked.status_code == 409
@@ -157,7 +159,7 @@ def test_task_executor_runs_with_mocked_daily_runner(tmp_path: Path, valid: bool
             "config": {
                 "subject_id": "agent_memory",
                 "name": "Exec Test",
-                "sample": "one",
+                "sample": ONE_SAMPLE,
                 "endpoint": "https://llm.example.invalid/v1",
                 "model": "DeepSeek-V4.1-Flash-1017",
                 "max_tokens": 1024,
@@ -211,7 +213,7 @@ def test_start_task_maps_service_keys_without_dead_svc_vars(tmp_path: Path) -> N
     sut.mkdir()
     created = task_service.create_task(
         root,
-        {"name": "Key Map Task", "sample": "one"},
+        {"name": "Key Map Task", "sample": ONE_SAMPLE},
         task_service.TaskCreateOptions(bench=bench),
     )
     folder = root / created["id"]
@@ -289,7 +291,7 @@ def test_task_executor_exports_env_backend_overrides_sut_source_and_suite_fields
             "config": {
                 "subject_id": "agent_memory",
                 "name": "Full Exec Test",
-                "sample": "one",
+                "sample": ONE_SAMPLE,
                 "endpoint": "https://llm.example.invalid/v1",
                 "model": "FallbackModel",
                 "max_tokens": 1024,
@@ -426,7 +428,7 @@ def test_task_executor_external_ports_and_competitor_dispatch(tmp_path: Path) ->
             "config": {
                 "subject_id": "agent_memory",
                 "name": "External Ports",
-                "sample": "one",
+                "sample": ONE_SAMPLE,
                 "endpoint": "https://llm.example.invalid/v1",
                 "model": "DeepSeek-V4.1-Flash-1017",
                 "max_tokens": 1024,
@@ -470,7 +472,7 @@ def test_task_executor_external_ports_and_competitor_dispatch(tmp_path: Path) ->
             "config": {
                 "subject_id": "resurface",
                 "name": "Resurface Test",
-                "sample": "one",
+                "sample": ONE_SAMPLE,
                 "endpoint": "https://llm.example.invalid/v1",
                 "model": "DeepSeek-V4.1-Flash-1017",
                 "max_tokens": 1024,

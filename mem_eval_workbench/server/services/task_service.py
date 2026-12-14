@@ -148,7 +148,7 @@ def create_task(
         "created": store.now_iso(),
         "created_by": opts.created_by,
         "status": "draft",
-        "planned": sampling.sample_count(cfg["sample"], kit=opts.kit),
+        "planned": sampling.sample_count(cfg["sample"]),
         "completed": 0,
         "config": cfg,
         "daily_routine": daily_routine,
@@ -179,7 +179,7 @@ def save_task(
             raise ConflictError("已启动或已完成的任务不可编辑")
         cfg = tcfg.config_from_json(raw, bench, allow_local_sut=allow_local_sut, kit=kit)
         task["config"] = cfg
-        task["planned"] = sampling.sample_count(cfg["sample"], kit=kit)
+        task["planned"] = sampling.sample_count(cfg["sample"])
         if isinstance(routine_flag, bool):
             task["daily_routine"] = routine_flag
         store.write_json(Path(folder) / "task.json", task)
@@ -247,7 +247,7 @@ def _start_reserved(folder: Path, options: TaskStartOptions) -> dict[str, Any]:
         task["status"] = "queued"
         task["started"] = store.now_iso()
         task["sut_revision"] = options.revision
-        task["planned"] = sampling.sample_count(options.config["sample"], kit=options.kit)
+        task["planned"] = sampling.sample_count(options.config["sample"])
         store.write_json(Path(folder) / "task.json", task)
     try:
         proc = _spawn_worker(folder, options)

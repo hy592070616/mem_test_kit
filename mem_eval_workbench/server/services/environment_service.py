@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import socket
 import subprocess
 import time
@@ -18,6 +20,8 @@ from typing import Any
 import yaml
 
 from mem_eval_workbench.server.config import default_kit_root
+
+logger = logging.getLogger(__name__)
 
 CACHE_DATABASES: dict[str, str] = {
     "llm": "llm-responses.sqlite3",
@@ -274,3 +278,27 @@ def checkout_revision(repo: str | Path) -> str | None:
     if sig is None:
         return None
     return _checkout_revision_cached(str(repo_path.resolve()), sig)
+
+
+def kit_source(kit: Path) -> dict[str, str]:
+    """Snapshot the running kit once. Never expose credentials or local paths."""
+    repo, commit = "", ""
+    try:
+        revision = checkout_revision(kit)
+        if revision and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
+            commit = revision
+            remote = subprocess.run(
+                ["git", "-C", str(kit), "config", "--get", "remote.origin.url"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            ).stdout.strip()
+            match = re.fullmatch(
+                r"(?:git@|ssh://git@|https://(?:[^/]*@)?)([A-Za-z0-9.-]+)[:/]([\w./-]+)", remote
+            )
+            if match:
+                repo = f"https://{match[1]}/{match[2]}"
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("无法读取工作台代码来源：%s", exc)
+    return {"repo_url": repo, "commit": commit}

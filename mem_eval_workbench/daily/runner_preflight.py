@@ -15,6 +15,7 @@ import yaml
 
 from mem_eval_workbench.daily.backend_container import check_ephemeral_docker_ready
 from mem_eval_workbench.daily.response_transport import is_loopback_url, should_trust_env
+from mem_eval_workbench.daily.routine_sources import competitor_source
 from mem_eval_workbench.daily.suite_config import REPO_ROOT, SuiteConfig, TargetConfig
 
 _EXTENDED_CATALOG_SOURCES = frozenset(
@@ -306,7 +307,8 @@ def run_preflight(
         if target.subject_type != "competitor":
             continue
         adapter_name = str(target.system_params.get("adapter") or target.subject_name)
-        repo_dir = work_dir / adapter_name
+        code = competitor_source(target, os.environ)
+        repo_dir = Path(code["checkout_dir"]) if code else work_dir / adapter_name
         _add(f"competitor_repo:{target.id}", repo_dir.is_dir(), str(repo_dir))
 
     if check_services:

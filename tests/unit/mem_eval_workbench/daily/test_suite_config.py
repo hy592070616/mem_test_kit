@@ -41,7 +41,7 @@ class SuiteConfigTests(unittest.TestCase):
         )
         self.assertEqual(enabled[0].llm.model, "Test-Model-V1")
         self.assertEqual(enabled[0].embedding.model, "bge-m3:test")
-        self.assertEqual(enabled[0].sampling_config.name, "multi_dataset_sampling.daily-1152.yml")
+        self.assertEqual(enabled[0].sampling_config.name, "selection.yml")
         self.assertTrue(enabled[0].sampling_config.is_file())
 
         resolved = resolve_target(suite, "agent_memory__baseline_5cutoffs")
@@ -50,7 +50,7 @@ class SuiteConfigTests(unittest.TestCase):
 
         smoke_suite = load_suite_config(
             env={
-                "MINI8_SAMPLING_CONFIG": "../sampling/multi_dataset_sampling.daily.yml",
+                "MINI8_SAMPLING_CONFIG": "../sampling/selection.yml",
                 "MINI8_WORKERS": "16",
                 "MINI8_LLM_RPM": "60",
             }

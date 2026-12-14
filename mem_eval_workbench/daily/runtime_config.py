@@ -42,19 +42,6 @@ _SHELL_ENV_REF_RE = re.compile(
     r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)"
 )
 
-SAMPLING_PRESET_FILES: dict[str, str] = {
-    "locomo_refined_full": "configs/sampling/locomo-refined-full.yml",
-    "daily_422": "configs/sampling/multi_dataset_sampling.daily-422.yml",
-    "daily_862": "configs/sampling/multi_dataset_sampling.daily-862.yml",
-    "daily_1152": "configs/sampling/multi_dataset_sampling.daily-1152.yml",
-    "extended": "configs/sampling/multi_dataset_sampling.daily-1152.yml",
-    "smoke_8": "configs/sampling/sampling.yml",
-    "mini": "configs/sampling/sampling.yml",
-    "daily": "configs/sampling/multi_dataset_sampling.daily-422.yml",
-    "one": "configs/sampling/multi_dataset_sampling.console-one.yml",
-    "full": "configs/sampling/multi_dataset_sampling.daily-1174.yml",
-}
-
 _CLOCK_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 _FALSY = frozenset({"0", "false", "no", "off"})
@@ -185,7 +172,6 @@ class DailyRuntimeOverrides:
     reports_root: Path | None = None
     kit_root: Path | None = None
     sampling_config: Path | None = None
-    sampling_preset: str = ""
     deadline_at: str = ""
     no_auto_update: bool = False
     allow_local_sut: bool = False
@@ -203,7 +189,6 @@ class DailyRuntimeConfig:
     work_dir: Path
     cache_dir: Path
     sampling_config: Path | None
-    clear_sampling_override: bool
     deadline_at: str | None
     auto_update: bool | None
     allow_local_sut: bool
@@ -227,11 +212,8 @@ class DailyRuntimeConfig:
         }
         if self.auto_update is False:
             updates["DAILY_AUTO_UPDATE"] = "false"
-        unset: list[str] = []
         if self.sampling_config is not None:
             updates["MINI8_SAMPLING_CONFIG"] = str(self.sampling_config)
-        elif self.clear_sampling_override:
-            unset.append("MINI8_SAMPLING_CONFIG")
         if extra_updates:
             updates.update(extra_updates)
         effective_sut = updates.get("MINI8_SUT") or str(self.sut_root)
@@ -239,7 +221,7 @@ class DailyRuntimeConfig:
         if existing_pp is None:
             existing_pp = active.get("PYTHONPATH", "")
         updates["PYTHONPATH"] = prepend_sut_pythonpath(effective_sut, existing_pp)
-        return updates, tuple(unset)
+        return updates, ()
 
 
 def load_daily_runtime_config(
@@ -287,19 +269,9 @@ def load_daily_runtime_config(
     work_dir = Path(work_raw).resolve() if work_raw else (bench_root / "env").resolve()
     cache_dir = Path(cache_raw).resolve() if cache_raw else (bench_root / "cache").resolve()
 
-    sampling_config: Path | None = None
-    clear_sampling_override = False
-    if ov.sampling_config is not None:
-        sampling_config = ov.sampling_config.resolve()
-    else:
-        preset = str(ov.sampling_preset or "").strip()
-        if preset == "from_config":
-            clear_sampling_override = True
-        elif preset:
-            rel = SAMPLING_PRESET_FILES.get(preset)
-            if rel is None:
-                raise ConfigError(f"不支持的采样档位: {preset}")
-            sampling_config = (kit_root / rel).resolve()
+    sampling_config = ov.sampling_config.resolve() if ov.sampling_config is not None else None
+    if sampling_config is not None and not sampling_config.is_file():
+        raise ConfigError(f"选题配置文件不存在: {sampling_config}")
 
     deadline = str(ov.deadline_at or "").strip()
     if deadline and not _CLOCK_HHMM_RE.fullmatch(deadline):
@@ -317,7 +289,6 @@ def load_daily_runtime_config(
         work_dir=work_dir,
         cache_dir=cache_dir,
         sampling_config=sampling_config,
-        clear_sampling_override=clear_sampling_override,
         deadline_at=deadline or None,
         auto_update=False if ov.no_auto_update else None,
         allow_local_sut=bool(ov.allow_local_sut) or allow_local_env,
@@ -436,7 +407,6 @@ def merge_local_env_defaults(
 __all__ = [
     "DAILY_LOCAL_ENV_KEY_POOL_KEYS",
     "DAILY_LOCAL_ENV_PATH_KEYS",
-    "SAMPLING_PRESET_FILES",
     "DailyRuntimeConfig",
     "DailyRuntimeOverrides",
     "RetentionDays",

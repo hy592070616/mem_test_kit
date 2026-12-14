@@ -85,7 +85,7 @@ def test_merge_planned_queued_targets_orders_dedupes_and_isolates_commit() -> No
     suite_meta = {
         "sut_source": {"repo_label": "openJiuwen/agent-memory", "short_commit": "ed2677c270ef"},
         "is_official_main": False,
-        "sampling_preset": "daily_422",
+        "question_count": 422,
     }
     merged = daily_live_cache.merge_planned_queued_targets(
         existing,
@@ -104,12 +104,21 @@ def test_merge_planned_queued_targets_orders_dedupes_and_isolates_commit() -> No
         "resurface__resurface_default_top50",
         "mnemotree__mnemotree_default_top50",
     ]
+    assert not merged[1]["is_smoke"]
     assert merged[1]["status"] == "queued"
     assert merged[1]["commit"] == "ed2677c270ef"
     assert merged[1]["cutoff"] == 50
     assert merged[3]["status"] == "queued"
     assert merged[3]["subject_name"] == "mnemotree"
     assert merged[3]["commit"] == ""
+
+
+def test_queued_targets_use_actual_question_counts_and_targeted_status() -> None:
+    for meta in ({"question_count": 8}, {"question_count": 26, "targeted": True}):
+        queued = daily_live_cache.merge_planned_queued_targets(
+            [], planned_ids=["agent_memory__baseline_top50"], batch_id="2026-12-14", suite_meta=meta
+        )
+        assert queued[0]["is_smoke"]
 
 
 def test_active_batch_status_and_summary_expose_live_cache_and_queued_targets(
@@ -128,7 +137,7 @@ def test_active_batch_status_and_summary_expose_live_cache_and_queued_targets(
             "batch_id": batch_id,
             "trigger_source": "profile_suite",
             "is_official_main": False,
-            "sampling_preset": "daily_422",
+            "question_count": 422,
             "targets": [
                 "agent_memory__baseline_top50",
                 "agent_memory__infer_false_keyword_top50",

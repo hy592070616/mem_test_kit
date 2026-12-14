@@ -1,107 +1,155 @@
-// Routine plan panel for #/tasks: weekday daily + Saturday LoCoMo weekly cards, editor, run-now.
+// Compact routine rows below the task table. Only the selected editor is mounted.
 import { api } from "../core/api.js";
-import { notify } from "../core/dom.js";
-import { escapeHTML, shortRepoLabel, time } from "../core/format.js";
-import { triggerRoute } from "../core/state.js";
+import { confirmModal, notify } from "../core/dom.js";
+import { escapeHTML } from "../core/format.js";
+import { state, triggerRoute } from "../core/state.js";
 import { bindEditor, editorHtml } from "../components/routine-editor.js";
-import { runStatusHtml } from "../components/routine-plans.js";
+import { fetchActive, runStatusHtml, updateRunStatus } from "../components/routine-plans.js";
+import { routineSampleLabel } from "../components/routine-samples.js";
 
-const STATUS_MAP = {
-  started: "已启动",
-  launching: "启动中",
-  skipped_busy: "跳过（当时已有批次运行）",
-  error: "触发失败",
-};
+const clock = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", hourCycle: "h23", year: "numeric", month: "2-digit",
+  day: "2-digit", hour: "2-digit", minute: "2-digit",
+});
 
-function lastTrigger(p) {
-  if (!p.last_triggered_at) return "尚未定时触发";
-  const status = STATUS_MAP[p.last_status] || p.last_status || "已记录";
-  const text = escapeHTML(`${time(p.last_triggered_at)} · ${status}`);
-  return p.last_batch_id ? `<a href="#/suite/${encodeURIComponent(p.last_batch_id)}">${text}</a>` : text;
+function nextTrigger(plan) {
+  if (!plan.enabled) return "定时已关闭";
+  if (!plan.next_trigger_at) return "暂未确定";
+  return `<time datetime="${escapeHTML(plan.next_trigger_at)}">${clock.format(new Date(plan.next_trigger_at))}</time>`;
 }
 
-function sutText(p, defaultRepo) {
-  const repo = p.sut_repo && p.sut_repo !== defaultRepo ? shortRepoLabel(p.sut_repo) : "官方仓";
-  const ref = p.sut_mode === "mr" ? `PR ${p.sut_mr || p.sut_ref}` : p.sut_ref || "mem2.0";
-  return `${repo} @ ${ref}`;
-}
-
-function presetLabel(p) {
-  return (p.sampling_presets || []).find((x) => x.id === p.sampling_preset)?.label || p.sampling_preset;
-}
-
-function planCard(p, defaultRepo) {
-  const deadline = p.deadline_at ? `截止 ${p.deadline_at}` : "不限时";
-  return `<article class="routine-card" data-plan="${escapeHTML(p.id)}">
-    <div class="routine-card-head">
-      <strong>${escapeHTML(p.label)}</strong>
-      <span class="routine-state"><i class="sched-dot${p.enabled ? " on" : ""}" aria-hidden="true"></i>${p.enabled ? "已开启" : "未开启"}</span>
+function planRow(plan, liveStatus, hasKit) {
+  const id = escapeHTML(plan.id);
+  const description = [plan.weekday_label, plan.trigger_at].filter(Boolean).join(" ");
+  const count = plan.targets?.length || 0;
+  return `<article class="routine-row" data-plan="${id}" aria-labelledby="routine-name-${id}">
+    <div class="routine-line">
+      <div class="routine-name">
+        <i class="sched-dot${plan.enabled ? " on" : ""}" aria-hidden="true"></i>
+        <strong id="routine-name-${id}">${escapeHTML(plan.label)}</strong>
+      </div>
+      <div class="routine-description">
+        <span>${escapeHTML(description)}</span><span>${count} 个方案</span><span>${escapeHTML(routineSampleLabel(plan))}</span>
+      </div>
+      <div class="routine-next"><span>下次触发</span>${nextTrigger(plan)}</div>
+      <div class="actions">
+        <button type="button" class="btn-sm" data-routine-edit="${id}" aria-expanded="false" aria-controls="routine-slot-${id}">编辑</button>
+        <button type="button" class="btn-sm primary" data-routine-run="${id}" data-empty="${!count}" data-no-kit="${!hasKit}" ${hasKit && liveStatus?.active === false && count ? "" : "disabled"}>立即运行</button>
+      </div>
     </div>
-    <p class="routine-timing">${escapeHTML(`${p.weekday_label} ${p.trigger_at} · ${deadline}`)}</p>
-    <dl class="routine-card-meta">
-      <dt>题集</dt><dd>${escapeHTML(presetLabel(p))} · ${(p.targets || []).length} 个目标</dd>
-      <dt>代码</dt><dd>${escapeHTML(sutText(p, defaultRepo))}</dd>
-      <dt>下次触发</dt><dd>${p.next_trigger_at ? escapeHTML(time(p.next_trigger_at)) : "未开启"}</dd>
-      <dt>上次触发</dt><dd>${lastTrigger(p)}</dd>
-    </dl>
-    <div class="actions">
-      <button type="button" data-routine-edit="${escapeHTML(p.id)}">编辑定时</button>
-      <a class="btn primary" href="#/launch?plan=${encodeURIComponent(p.id)}" aria-label="运行一次${escapeHTML(p.label)}">运行一次</a>
-    </div>
+    <div id="routine-slot-${id}" class="routine-slot" hidden></div>
   </article>`;
 }
 
-export function renderRoutinePanel({ plansResp, availTargets, liveStatus, openInitially }) {
-  const cards = (plansResp?.plans || []).map((p) => planCard(p, plansResp.default_repo_url)).join("");
-  return `<section class="daily-trigger-panel" id="routine-panel"${openInitially ? "" : " hidden"}>
-    <div class="rowhead"><h2>定时评测 <small>上海时间</small></h2><button type="button" id="routine-panel-close">收起</button></div>
-    ${plansResp?.host_cron_detected ? '<p class="schedule-warn">宿主机仍有旧版 cron 任务，请检查是否重复触发。</p>' : ""}
-    ${plansResp ? "" : '<p class="schedule-warn">定时评测加载失败，请刷新重试。</p>'}
+export function renderRoutinePanel({ plansResp, liveStatus }) {
+  const plans = plansResp?.plans || [];
+  const hasKit = Boolean(plansResp?.kit_source?.commit);
+  const rows = plans.map(p => planRow(p, liveStatus, hasKit)).join("");
+  return `<section class="panel" id="routine-panel" aria-labelledby="routine-title">
+    <div class="routine-heading">
+      <h2 id="routine-title">定时任务管理</h2>
+      <small>上海时间</small>
+    </div>
+    ${plansResp?.host_cron_detected ? '<p class="schedule-warn">检测到旧版定时任务，请检查是否会重复触发。</p>' : ""}
+    ${plans.length && !hasKit ? '<p class="schedule-warn">无法读取评测工具提交 ID，暂时无法运行。请检查工作台 Git 仓库。</p>' : ""}
     <div id="routine-status" role="status">${runStatusHtml(liveStatus)}</div>
-    <div class="routine-cards">${cards}</div>
-    ${editorHtml({ plansResp, availTargets })}
+    ${rows || (plansResp ? '<p class="muted">暂无定时任务</p>' : '<p class="schedule-warn">定时任务加载失败，请刷新重试。</p>')}
   </section>`;
 }
 
-export function routineToggleLabel(plansResp) {
-  const count = (plansResp?.plans || []).filter((p) => p.enabled).length;
-  const text = !plansResp ? "加载失败" : count ? `${count} 项已开启` : "未开启";
-  return `<i class="sched-dot${count ? " on" : ""}" aria-hidden="true"></i>定时评测 · ${text}`;
-}
-
-export function wireRoutinePanel(main, { plansResp, availTargets, onToggle }) {
+export function wireRoutinePanel(main, { plansResp, availTargets, liveStatus }) {
   const panel = main.querySelector("#routine-panel");
-  const toggle = main.querySelector("#routine-panel-toggle");
-  const form = main.querySelector("#routine-plan-form");
-  function showPanel(visible) {
-    panel.hidden = !visible;
-    toggle.setAttribute("aria-expanded", String(visible));
-    history.replaceState(null, "", visible ? "#/tasks?schedule=1" : "#/tasks");
-    onToggle(visible);
+  const plans = plansResp?.plans || [];
+  let current;
+  let dirty = false;
+  state.activeFormDirtyCheck = () => dirty;
+  updateRunStatus(panel, liveStatus);
+
+  function close() {
+    if (!current) return;
+    current.abort.abort();
+    current.slot.replaceChildren();
+    current.slot.hidden = true;
+    current.opener.setAttribute("aria-expanded", "false");
+    current.opener.textContent = "编辑";
+    current.opener.focus({ preventScroll: true });
+    dirty = false;
+    current = null;
   }
-  toggle.onclick = () => showPanel(panel.hidden);
-  main.querySelector("#routine-panel-close").onclick = () => {
-    showPanel(false);
-    toggle.focus();
-  };
-  const openEditor = bindEditor(main, {
-    plansResp, availTargets,
-    async submit(plan, payload) {
-      const saved = await api(`/api/routine-plans/${encodeURIComponent(plan.id)}`, payload);
-      notify(saved.enabled ? `${saved.label}已保存，下次 ${time(saved.next_trigger_at)}` : `${saved.label}已保存（未开启定时）`);
-      if (panel.isConnected) triggerRoute({ fresh: true, preserveScroll: window.scrollY });
-    },
-  });
-  let opener;
-  panel.querySelectorAll("[data-routine-edit]").forEach((button) => {
-    button.onclick = () => {
-      opener = button;
-      openEditor(plansResp.plans.find((p) => p.id === button.dataset.routineEdit));
+
+  async function edit(opener) {
+    if (panel.querySelector("#routine-editor-save:disabled")) return;
+    const closing = current?.opener === opener;
+    if (dirty && !await confirmModal({ title: "放弃未保存的修改？", message: "已保存的定时任务将保持原样。", confirmText: "放弃修改" })) return;
+    close();
+    if (closing || !panel.isConnected) return;
+    const plan = plans.find(p => p.id === opener.dataset.routineEdit);
+    const slot = opener.closest(".routine-row").querySelector(".routine-slot");
+    const abort = new AbortController();
+    current = { opener, slot, abort };
+    const signal = AbortSignal.any([abort.signal, state.routeAbort.signal]);
+    opener.setAttribute("aria-expanded", "true");
+    opener.textContent = "收起";
+    slot.hidden = false;
+    slot.innerHTML = editorHtml({ availTargets });
+    const openEditor = bindEditor(slot, {
+      plansResp, signal,
+      async submit(selected, payload) {
+        if (panel.hasAttribute("data-launching")) throw Error("正在启动批次，请稍后再保存");
+        const saved = await api(`/api/routine-plans/${encodeURIComponent(selected.id)}`, payload);
+        if (signal.aborted) return;
+        dirty = false;
+        notify(saved.enabled ? `${saved.label}已保存，下次触发时间为 ${clock.format(new Date(saved.next_trigger_at))}` : `${saved.label}已保存，定时已关闭`);
+        triggerRoute({ fresh: true, preserveScroll: window.scrollY });
+      },
+    });
+    openEditor(plan);
+    const form = slot.querySelector("form");
+    function markEdited() {
+      dirty = true;
+      form.querySelector(".routine-unsaved").hidden = false;
+    }
+    form.onchange = e => { if (e.target.type !== "search") markEdited(); };
+    form.oninput = e => { if (e.target.type !== "search") markEdited(); };
+    form.querySelector("#routine-editor-cancel").onclick = () => {
+      if (!form.querySelector("#routine-editor-save").disabled) close();
     };
-  });
-  main.querySelector("#routine-editor-cancel").onclick = () => {
-    form.hidden = true;
-    opener?.focus();
-  };
+    form.elements.enabled.focus({ preventScroll: true });
+    const row = opener.closest(".routine-row");
+    if (row.getBoundingClientRect().bottom > window.innerHeight) row.scrollIntoView({ block: "start" });
+  }
+
+  async function run(button) {
+    if (panel.querySelector("#routine-editor-save:disabled")) return;
+    if (button.disabled || panel.hasAttribute("data-launching")) return;
+    const id = button.dataset.routineRun;
+    panel.setAttribute("data-launching", "");
+    panel.querySelectorAll("[data-routine-run]").forEach(b => { b.disabled = true; });
+    button.textContent = "启动中…";
+    try {
+      const started = await api(`/api/routine-plans/${encodeURIComponent(id)}/run`, {});
+      if (!panel.isConnected) return;
+      if (started.batch_id) state.expandedSuites.add(started.batch_id);
+      Object.assign(state.taskFilter, { kind: "all", page: 1, s: "", q: "", hideFailed: false });
+      notify(`已按保存的配置启动${plans.find(p => p.id === id).label}，定时计划保持不变`);
+      if (current) {
+        panel.removeAttribute("data-launching");
+        button.textContent = "立即运行";
+        updateRunStatus(panel, { active: true, batch_id: started.batch_id });
+        return;
+      }
+      history.replaceState(null, "", "#/tasks");
+      triggerRoute({ fresh: true, preserveScroll: 0 });
+    } catch (error) {
+      if (!panel.isConnected) return;
+      panel.removeAttribute("data-launching");
+      button.textContent = "立即运行";
+      notify(`启动失败 · ${error.message}`);
+      updateRunStatus(panel, await fetchActive().catch(() => null));
+    }
+  }
+
+  panel.querySelectorAll("[data-routine-edit]").forEach(b => { b.onclick = () => edit(b); });
+  panel.querySelectorAll("[data-routine-run]").forEach(b => { b.onclick = () => run(b); });
   return { panel };
 }

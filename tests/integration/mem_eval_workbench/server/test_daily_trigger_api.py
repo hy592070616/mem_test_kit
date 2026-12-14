@@ -9,9 +9,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import yaml
 from fastapi.testclient import TestClient
 
 from mem_eval_workbench.server import WorkbenchConfig, create_app
+from mem_eval_workbench.server.services import sampling_service
+
+ONE_SAMPLE = {"view": "dataset", "quotas": {"timlmembench_zh": {"forget_compliance": 1}}}
 
 SAME_ORIGIN = {"Origin": "http://testserver"}
 
@@ -40,8 +44,7 @@ def test_daily_trigger_start_conflict_stop_schedule_and_delete(tmp_path: Path) -
             "trigger_at": "01:30",
             "deadline_at": "08:00",
             "targets": [td.json()["available_targets"][0]["id"]],
-            "sampling_preset": "daily_422",
-            "sut_mode": "branch",
+            "sample": ONE_SAMPLE,
         },
         headers=SAME_ORIGIN,
     )
@@ -53,7 +56,7 @@ def test_daily_trigger_start_conflict_stop_schedule_and_delete(tmp_path: Path) -
         mp.return_value = SimpleNamespace(pid=os.getpid())
         started = client.post(
             "/api/daily/runs",
-            json={"sampling_preset": "smoke_8", "targets": ["agent_memory__baseline_top50"]},
+            json={"sample": ONE_SAMPLE, "targets": ["agent_memory__baseline_top50"]},
             headers=SAME_ORIGIN,
         )
         assert started.status_code == 202
@@ -113,7 +116,7 @@ def test_launch_single_and_suite_via_api(tmp_path: Path) -> None:
         task_popen.return_value = SimpleNamespace(pid=999999)
         single = client.post(
             "/api/launch",
-            json={"profile_ids": [p1_id], "sample": "one"},
+            json={"profile_ids": [p1_id], "sample": ONE_SAMPLE},
             headers=SAME_ORIGIN,
         )
         assert single.status_code == 201
@@ -125,7 +128,7 @@ def test_launch_single_and_suite_via_api(tmp_path: Path) -> None:
         suite_popen.return_value = SimpleNamespace(pid=999999)
         suite = client.post(
             "/api/launch",
-            json={"profile_ids": [p1_id, p2_id], "sample": "mini"},
+            json={"profile_ids": [p1_id, p2_id], "sample": ONE_SAMPLE},
             headers=SAME_ORIGIN,
         )
         assert suite.status_code == 202
@@ -356,7 +359,7 @@ def test_daily_runs_forwards_flags_alerts_and_launch_suite_synthesizes_yaml(
         started = client.post(
             "/api/daily/runs",
             json={
-                "sampling_preset": "smoke_8",
+                "sample": ONE_SAMPLE,
                 "deadline_at": "07:30",
                 "sut_repo": "https://gitcode.com/fork/agent-memory.git",
                 "sut_ref": "feat/demo",
@@ -368,7 +371,10 @@ def test_daily_runs_forwards_flags_alerts_and_launch_suite_synthesizes_yaml(
         cmd = mp.call_args.args[0]
         env = mp.call_args.kwargs["env"]
         assert "--deadline-at" in cmd and "07:30" in cmd
-        assert "--sampling-preset" in cmd and "smoke_8" in cmd
+        path = Path(cmd[cmd.index("--sampling-config") + 1])
+        assert yaml.safe_load(path.read_text())["sampling"]["sources"]["timlmembench_zh"][
+            "family_query_quotas"
+        ] == {"forget_compliance": 1}
         assert "--sut-repo" in cmd and "https://gitcode.com/fork/agent-memory.git" in cmd
         assert "--sut-ref" in cmd and "feat/demo" in cmd
         assert env["DAILY_NOTIFY_WEBHOOK_URL"] == "https://hooks.example.invalid/mem-eval"
@@ -381,7 +387,7 @@ def test_daily_runs_forwards_flags_alerts_and_launch_suite_synthesizes_yaml(
             "/api/launch",
             json={
                 "profile_ids": [p1_id, p2_id],
-                "sample": "one",
+                "sample": ONE_SAMPLE,
                 "deadline_at": "06:15",
                 "sut_source": {"ref": "feat/compare"},
                 "runtime": {"workers": 4, "backend_mode": "ephemeral-docker"},
@@ -412,10 +418,13 @@ def test_custom_comparison_can_use_full_locomo_without_becoming_a_weekly_run(
     tmp_path: Path,
 ) -> None:
     client, _, reports = _setup_client(tmp_path)
-    samples = client.get("/api/defaults").json()["samples"]
-    assert samples["locomo_refined_full"]["count"] == 1382
+    quotas = client.get("/api/defaults").json()["sampling"]["native_locomo"]
+    assert sum(quotas["locomo_refined"].values()) == 1382
     profiles = client.get("/api/system-profiles").json()["profiles"]
-    payload = {"profile_ids": [p["id"] for p in profiles[:2]], "sample": "locomo_refined_full"}
+    payload = {
+        "profile_ids": [p["id"] for p in profiles[:2]],
+        "sample": {"view": "dataset", "quotas": quotas},
+    }
     with patch("mem_eval_workbench.server.services.daily_trigger_service.subprocess.Popen") as proc:
         proc.return_value = SimpleNamespace(pid=999999)
         launched = client.post("/api/launch", json=payload, headers=SAME_ORIGIN)
@@ -424,8 +433,12 @@ def test_custom_comparison_can_use_full_locomo_without_becoming_a_weekly_run(
     meta = json.loads((folder / "suite.json").read_text(encoding="utf-8"))
     assert meta["trigger_source"] == "profile_suite"
     assert not meta.get("routine_plan")
-    assert meta["sampling_preset"] == "locomo_refined_full"
-    assert "locomo-refined-full.yml" in (folder / "suite.yml").read_text(encoding="utf-8")
+    assert meta["question_count"] == 1382
+    files = list(folder.glob("sampling*.yml"))
+    assert files
+    for path in files:
+        src = yaml.safe_load(path.read_text())["sampling"]["sources"]["locomo_refined"]
+        assert src["family_query_quotas"] == quotas["locomo_refined"]
 
 
 def test_launch_preserves_provider_key_pool_unless_explicit_api_key_override(
@@ -460,7 +473,7 @@ def test_launch_preserves_provider_key_pool_unless_explicit_api_key_override(
         task_popen.return_value = SimpleNamespace(pid=999999)
         res = client.post(
             "/api/launch",
-            json={"profile_ids": [p1_id], "sample": "one"},
+            json={"profile_ids": [p1_id], "sample": ONE_SAMPLE},
             headers=SAME_ORIGIN,
         )
         assert res.status_code == 201
@@ -483,7 +496,7 @@ def test_launch_preserves_provider_key_pool_unless_explicit_api_key_override(
             "/api/launch",
             json={
                 "profile_ids": [p1_id],
-                "sample": "one",
+                "sample": ONE_SAMPLE,
                 "service_keys": {"api_key": "sk-temp-single"},
             },
             headers=SAME_ORIGIN,
@@ -500,7 +513,7 @@ def test_launch_preserves_provider_key_pool_unless_explicit_api_key_override(
         suite_popen.return_value = SimpleNamespace(pid=999999)
         res3 = client.post(
             "/api/launch",
-            json={"profile_ids": [p1_id, p2_id], "sample": "one"},
+            json={"profile_ids": [p1_id, p2_id], "sample": ONE_SAMPLE},
             headers=SAME_ORIGIN,
         )
         assert res3.status_code == 202
@@ -514,7 +527,11 @@ def test_weekly_daily_trigger_inherits_ephemeral_backend_clears_deadline_and_set
     monkeypatch,
 ) -> None:
     from mem_eval_workbench.server.config import default_kit_root
-    from mem_eval_workbench.server.services import daily_trigger_service
+    from mem_eval_workbench.server.services import (
+        daily_trigger_service,
+        environment_service,
+        routine_plans,
+    )
 
     bench, sut = tmp_path / "bench", tmp_path / "sut"
     reports = bench / "reports"
@@ -537,6 +554,8 @@ def test_weekly_daily_trigger_inherits_ephemeral_backend_clears_deadline_and_set
     monkeypatch.delenv("DAILY_DEADLINE_AT", raising=False)
     monkeypatch.delenv("MINI8_LLM_CACHE_MODE", raising=False)
 
+    kit = environment_service.kit_source(default_kit_root())
+    weekly = routine_plans.load_plans(reports)["weekly_locomo"]
     prev_umask = os.umask(0o077)
     try:
         with patch(
@@ -546,14 +565,19 @@ def test_weekly_daily_trigger_inherits_ephemeral_backend_clears_deadline_and_set
             started = daily_trigger_service.start_daily_run(
                 reports,
                 {
+                    **weekly,
                     "targets": ["agent_memory__baseline_top50"],
-                    "sampling_preset": "locomo_refined_full",
+                    "sample": {
+                        "view": "dataset",
+                        "quotas": sampling_service.catalog()["native_locomo"],
+                    },
                     "deadline_at": "",
                     "is_official_main": False,
                 },
                 daily_trigger_service.DailyRunLaunchContext(
                     bench=bench,
                     kit=default_kit_root(),
+                    kit_source=kit,
                     sut=sut,
                     triggered_by="scheduler",
                     routine_plan="weekly_locomo",
@@ -595,7 +619,8 @@ def test_weekly_plan_manual_rerun_keeps_schedule_and_origin(tmp_path: Path) -> N
     def post(path, payload):
         return client.post(path, headers=SAME_ORIGIN, json=payload)
 
-    assert post(url, {"sampling_preset": "daily_1152", "targets": targets}).status_code == 400
+    assert post(url, {"sampling_preset": "daily_1152", "targets": targets}).status_code == 422
+    assert post(url, {"sample": ONE_SAMPLE, "targets": targets}).status_code == 400
     assert post(url, {"enabled": True, "targets": targets}).status_code == 200
     saved = (reports / ".routine-plans.json").read_bytes()
     with patch(
@@ -611,12 +636,15 @@ def test_weekly_plan_manual_rerun_keeps_schedule_and_origin(tmp_path: Path) -> N
         ):
             assert post("/api/daily/runs", payload | extra).status_code in (400, 422)
         spawn.assert_not_called()
-        res = post("/api/daily/runs", payload | {"is_official_main": True})
+        assert post("/api/daily/runs", payload).status_code == 400
+        res = post("/api/daily/runs", {"routine_plan": "weekly_locomo"})
         assert res.status_code == 202
         batch = res.json()["batch_id"]
         cmd = spawn.call_args.args[0]
-        assert cmd[cmd.index("--targets") + 1] == targets[1]
-        assert cmd[cmd.index("--sampling-preset") + 1] == "locomo_refined_full"
+        assert cmd[cmd.index("--targets") + 1] == ",".join(targets)
+        path = Path(cmd[cmd.index("--sampling-config") + 1])
+        src = yaml.safe_load(path.read_text())["sampling"]["sources"]["locomo_refined"]
+        assert sum(src["family_query_quotas"].values()) == 1382
         assert "--deadline-at" not in cmd
         assert spawn.call_args.kwargs["env"]["DAILY_DEADLINE_AT"] == ""
         assert post(url + "/run", {}).status_code == 409
@@ -646,4 +674,80 @@ def test_run_saved_weekly_without_enabling_schedule(tmp_path: Path) -> None:
         assert res.status_code == 202
         assert res.json()["trigger"] == "manual"
         assert res.json()["routine_plan"] == "weekly_locomo"
-        assert res.json()["sampling_preset"] == "locomo_refined_full"
+        assert res.json()["question_count"] == 1382
+
+
+def test_daily_run_ignores_drafts_and_freezes_only_saved_choices(tmp_path: Path) -> None:
+    client, _, reports = _setup_client(tmp_path)
+    url = "/api/routine-plans/daily"
+    plans = client.get("/api/routine-plans").json()
+    target = plans["available_targets"][0]["id"]
+    selection = {"view": "dimension", "quotas": {"perltqa_zh": {"temporal_reasoning": 9}}}
+    settings = {
+        "targets": [target],
+        "sample": selection,
+        "sut_repo": "https://gitcode.com/example/agent-memory.git",
+        "sut_ref": "feature/test",
+        "deadline_at": "03:14",
+    }
+
+    def post(path, data):
+        return client.post(path, json=data, headers=SAME_ORIGIN)
+
+    assert client.get("/api/sampling/presets").status_code == 404
+    saved = post(url, settings)
+    assert saved.status_code == 200
+    assert saved.json()["question_count"] == 9
+    assert saved.json()["sample"] == selection
+    snapshot = (reports / ".routine-plans.json").read_bytes()
+    assert post(url, {"sample": {"view": "dataset", "quotas": {}}}).status_code == 400
+    draft = {"sample": ONE_SAMPLE, "targets": ["other"], "sut_ref": "other"}
+    with patch("mem_eval_workbench.server.services.daily_trigger_service.subprocess.Popen") as proc:
+        proc.return_value = SimpleNamespace(pid=os.getpid())
+        assert post("/api/daily/runs", {"routine_plan": "daily", **draft}).status_code == 400
+        proc.assert_not_called()
+        started = post(url + "/run", draft)
+        assert started.status_code == 202
+        assert started.json()["question_count"] == 9
+        cmd = proc.call_args.args[0]
+        assert cmd[cmd.index("--targets") + 1] == target
+        code = json.loads(Path(cmd[cmd.index("--routine-code") + 1]).read_text())
+        assert code["agent_memory"] == {
+            "repo_url": settings["sut_repo"],
+            "ref": settings["sut_ref"],
+        }
+        assert cmd[cmd.index("--deadline-at") + 1] == "03:14"
+        path = Path(cmd[cmd.index("--sampling-config") + 1])
+        sources = yaml.safe_load(path.read_text())["sampling"]["sources"]
+        assert list(sources) == ["perltqa_zh"]
+        assert sources["perltqa_zh"]["family_query_quotas"] == {"temporal_reasoning": 9}
+    assert (reports / ".routine-plans.json").read_bytes() == snapshot
+
+
+def test_original_locomo_coexists_with_daily_sources_in_saved_and_launched_sample(
+    tmp_path: Path,
+) -> None:
+    client, _, reports = _setup_client(tmp_path)
+    data = client.get("/api/defaults").json()["sampling"]
+    mixed = {**data["initial"]["quotas"], **data["native_locomo"]}
+    sample = {"view": "dataset", "quotas": mixed}
+    daily = "/api/routine-plans/daily"
+    saved = client.post(daily, json={"sample": sample}, headers=SAME_ORIGIN)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["question_count"] == 2034
+    plans = client.get("/api/routine-plans").json()["plans"]
+    assert plans[0]["sample"] == sample
+    assert plans[1]["question_count"] == 1382
+    weekly = client.post(
+        "/api/routine-plans/weekly_locomo", json={"sample": sample}, headers=SAME_ORIGIN
+    )
+    assert weekly.status_code == 400
+    with patch("mem_eval_workbench.server.services.daily_trigger_service.subprocess.Popen") as proc:
+        proc.return_value = SimpleNamespace(pid=999999)
+        launched = client.post(daily + "/run", json={}, headers=SAME_ORIGIN)
+    assert launched.status_code == 202, launched.text
+    folder = reports / launched.json()["batch_id"] / ".console-suite"
+    contract = yaml.safe_load((folder / "sampling.yml").read_text())["sampling"]
+    assert contract["selection_key"] != "weekly-locomo-refined-full-v1"
+    assert {k: v["family_query_quotas"] for k, v in contract["sources"].items()} == mixed
+    assert "selection_pool" not in contract["sources"]["locomo_refined"]["options"]

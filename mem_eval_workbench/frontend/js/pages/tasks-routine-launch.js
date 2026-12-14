@@ -1,56 +1,29 @@
-// Review a one-off daily or weekly run without changing the saved schedule.
-import { api } from "../core/api.js";
-import { header, notify } from "../core/dom.js";
-import { getMain, scheduleVisiblePoll, state, triggerRoute } from "../core/state.js";
-import { bindEditor, editorHtml } from "../components/routine-editor.js";
+// Use the same saved-plan controls from both entry points.
+import { header } from "../core/dom.js";
+import { getMain, scheduleVisiblePoll, state } from "../core/state.js";
 import { fetchActive, fetchPlans, launchModes, updateRunStatus } from "../components/routine-plans.js";
+import { renderRoutinePanel, wireRoutinePanel } from "./tasks-routines.js";
 
 export async function showRoutineLaunch(gen, planId, defaultsP) {
-  const [plansResp] = await Promise.all([fetchPlans(), defaultsP]);
+  const [catalog, liveStatus] = await Promise.all([fetchPlans(), fetchActive(), defaultsP]);
   if (gen !== state.generation) return;
   const main = getMain();
-  const plan = plansResp?.plans?.find((p) => p.id === planId);
-  const availTargets = plansResp?.available_targets || [];
+  const plan = catalog?.plans?.find(p => p.id === planId);
   main.innerHTML = header(
-    "发起评测", "修改仅本次生效，不影响定时计划。",
-    '<a class="btn" href="#/tasks?schedule=1">管理定时评测</a>', "发起评测",
-  ) + launchModes(plansResp, planId);
+    "发起评测", "", '<a class="btn" href="#/tasks?schedule=1">全部定时任务</a>', "发起评测",
+  ) + launchModes(catalog, planId);
   if (!plan) {
-    if (plansResp) main.insertAdjacentHTML("beforeend", '<p role="alert">找不到这项定时评测，请重新选择。</p>');
+    if (catalog) main.insertAdjacentHTML("beforeend", '<p role="alert">找不到这项定时任务，请重新选择。</p>');
     return;
   }
-  main.insertAdjacentHTML("beforeend", `<section class="daily-trigger-panel routine-launch">
-    <div id="routine-status" role="status">正在检查批次状态…</div>
-    ${editorHtml({ plansResp, availTargets, manual: true })}
-  </section>`);
-
-  let revision = 0;
+  const plansResp = { ...catalog, plans: [plan] };
+  main.insertAdjacentHTML("beforeend", renderRoutinePanel({ plansResp, liveStatus }));
+  wireRoutinePanel(main, { plansResp, availTargets: catalog.available_targets, liveStatus });
   async function refresh() {
-    const request = ++revision;
     const status = await fetchActive().catch(() => null);
-    if (request !== revision || gen !== state.generation) return;
-    updateRunStatus(main, status, true);
+    if (gen !== state.generation) return;
+    updateRunStatus(main, status);
     scheduleVisiblePoll(refresh, 5000);
   }
-
-  const openEditor = bindEditor(main, {
-    plansResp, availTargets, manual: true,
-    async submit(selected, payload) {
-      let started;
-      try {
-        started = await api("/api/daily/runs", payload);
-      } catch (error) {
-        if (gen === state.generation) await refresh();
-        throw error;
-      }
-      if (gen !== state.generation) return;
-      if (started?.batch_id) state.expandedSuites.add(started.batch_id);
-      notify(`已启动「${selected.label}」，定时设置保持不变`);
-      history.replaceState(null, "", "#/tasks");
-      Object.assign(state.taskFilter, { kind: "all", page: 1, s: "", q: "" });
-      triggerRoute({ fresh: true });
-    },
-  });
-  openEditor(plan);
-  refresh();
+  scheduleVisiblePoll(refresh, 5000);
 }

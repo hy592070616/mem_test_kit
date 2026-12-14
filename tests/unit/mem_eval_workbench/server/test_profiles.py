@@ -181,7 +181,7 @@ def test_system_profile_1d_sweep_and_4d_assembly(tmp_path: Path) -> None:
     assembled = sp.assemble_task_config(
         base,
         model_prof,
-        "mini",
+        {"view": "dataset", "quotas": {"timlmembench_zh": {"forget_compliance": 1}}},
         sp.TaskAssemblyOptions(runtime={"workers": 4, "backend_mode": "external"}),
     )
     assert assembled["subject_id"] == "agent_memory"
@@ -243,11 +243,19 @@ def test_load_profile_hydrates_method_from_per_profile_native_sha256_yaml(tmp_pa
     assert loaded_am["source_method"] == loaded_am["method"]
 
     model_prof = mp.validate_model_profile(_sample_model_payload("M"), profile_id="m")
-    assembled_am = sp.assemble_task_config(loaded_am, model_prof, "mini")
+    assembled_am = sp.assemble_task_config(
+        loaded_am,
+        model_prof,
+        {"view": "dataset", "quotas": {"timlmembench_zh": {"forget_compliance": 1}}},
+    )
     assert assembled_am["subject_id"] == "agent_memory"
     assert assembled_am["cutoff"] == 50
 
     loaded_comp = sp.get_system_profile(tmp_path, "mnemotree__default_top50")
     assert loaded_comp["method"] == {"system_params": comp_doc}
-    assembled_comp = sp.assemble_task_config(loaded_comp, model_prof, "mini")
+    assembled_comp = sp.assemble_task_config(
+        loaded_comp,
+        model_prof,
+        {"view": "dataset", "quotas": {"timlmembench_zh": {"forget_compliance": 1}}},
+    )
     assert assembled_comp["system_params"] == comp_doc

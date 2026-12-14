@@ -327,9 +327,7 @@ class DailyUpdateAndBackendPruneTests(unittest.TestCase):
             )
 
             suite_yml = root / "suite.yml"
-            sampling_path = (
-                DEFAULT_SUITE_CONFIG.parent.parent / "sampling" / "multi_dataset_sampling.daily.yml"
-            )
+            sampling_path = DEFAULT_SUITE_CONFIG.parent.parent / "sampling" / "selection.yml"
             suite_yml.write_text(
                 f"""
 suite_version: 1

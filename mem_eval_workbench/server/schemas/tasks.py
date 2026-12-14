@@ -59,7 +59,7 @@ class LaunchRequest(BaseModel):
 
     profile_ids: list[str] = Field(default_factory=list)
     model_profile_id: str | None = None
-    sample: Any = "mini"
+    sample: dict[str, Any]
     sut_source: dict[str, Any] | None = None
     runtime: dict[str, Any] = Field(default_factory=dict)
     service_keys: dict[str, str] | None = None

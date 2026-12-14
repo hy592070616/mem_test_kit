@@ -26,6 +26,7 @@ from mem_eval_workbench.daily.competitors.memory_run_adapters import (
     resolve_embedding_digest,
 )
 from mem_eval_workbench.daily.response_transport import CachedEmbeddingProxy, init_vectors
+from mem_eval_workbench.daily.routine_sources import competitor_source
 from mem_eval_workbench.daily.suite_config import (
     DEFAULT_SUITE_CONFIG,
     REPO_ROOT,
@@ -306,6 +307,21 @@ def _search_history_queries(
     return False
 
 
+def _source_identity(
+    target: TargetConfig, opts: CompetitorMemoryOptions
+) -> tuple[TargetConfig, Path, str, str]:
+    adapter_name = str(target.system_params.get("adapter") or target.subject_name)
+    source = competitor_source(target, os.environ)
+    adapter_repo = Path(source["checkout_dir"]) if source else opts.env_dir / adapter_name
+    subject_commit = git_rev_if_present(adapter_repo)
+    kit_commit = git_rev_if_present(opts.kit_dir)
+    if source:
+        if subject_commit != source["commit"] or kit_commit != os.environ["MINI8_KIT_REV"]:
+            raise ValueError(f"{target.subject_name} 或评测工具实际提交与批次记录不一致")
+        target = replace(target, repository=source["repo_url"])
+    return target, adapter_repo, subject_commit, kit_commit
+
+
 def run_competitor_memory(
     target: TargetConfig,
     *,
@@ -316,6 +332,7 @@ def run_competitor_memory(
     from fastapi.testclient import TestClient
 
     opts = options if options is not None else CompetitorMemoryOptions(**kwargs)
+    target, adapter_repo, subject_commit, kit_commit = _source_identity(target, opts)
     out_dir = opts.out_dir.resolve()
     frozen_dir = opts.frozen_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -338,9 +355,6 @@ def run_competitor_memory(
     init_vectors()
 
     adapter_name = str(target.system_params.get("adapter") or target.subject_name)
-    adapter_repo = opts.env_dir / adapter_name
-    subject_commit = git_rev_if_present(adapter_repo)
-    kit_commit = git_rev_if_present(opts.kit_dir)
 
     manifest_path = frozen_dir / "mini8-selection-manifest.json"
     manifest = read_json(manifest_path) if manifest_path.is_file() else {}
@@ -397,7 +411,6 @@ def run_competitor_memory(
             target,
             context={
                 "adapter_repo": adapter_repo,
-                "env_dir": opts.env_dir,
                 "out_dir": out_dir,
                 "proxy": proxy,
                 "service_key": service_key,

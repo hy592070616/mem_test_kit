@@ -1,7 +1,6 @@
-# 884 questions, including 500 LoCoMo Refined questions.
-# Per-source keys preserve existing samples across this expansion.
+# Explicit suite selection. Source keys keep the sampled questions reproducible.
 sampling:
-  selection_key: daily-v1-884
+  selection_key: daily-v1-1152
   sources:
     locomo_refined:
       selection_key: daily-v1-422:locomo_refined
@@ -77,23 +76,13 @@ sampling:
       context_profile_id: full_persona
       options:
         evaluation_profile: perltqa-zh-reference-answer-v1
-        targeted_query_ids:
-          - perlt-zhangxiaohong-social_relationship-4_4-q1
-          - perlt-zhangxiaohong-events-4_0_0-q3
-          - perlt-zhangxiaohong-events-4_3_0-q2
-          - perlt-zhangxiaohong-dialogues-4_0_0#0-q3
-          - perlt-zhangxiaohong-dialogues-4_2_2#5-q2
-          - perlt-wangxiaoming-social_relationship-1_8-q1
-          - perlt-wangxiaoming-events-1_1_0-q2
-          - perlt-wangxiaoming-events-1_3_0-q5
-          - perlt-wangxiaoming-dialogues-1_2_0#6-q2
-          - perlt-wangxiaoming-dialogues-1_2_1#7-q4
         qa_prompt_profile: daily-zh-grounded-qa-v1
       family_query_quotas:
-        multi_fact_synthesis: 4
-        ownership_attribution: 3
-        preference_personalization: 1
-        single_fact_recall: 2
+        multi_fact_synthesis: 88
+        ownership_attribution: 56
+        preference_personalization: 36
+        single_fact_recall: 111
+        temporal_reasoning: 9
 
     timlmembench_zh:
       context_profile_id: session_prefix
@@ -109,28 +98,15 @@ sampling:
         preference_personalization: 1
         sensitive_protection: 2
 
-    lifebench_zh:
-      context_profile_id: full_year
-      options:
-        evaluation_profile: lifebench-zh-score-points-v2
-        qa_prompt_profile: daily-zh-grounded-qa-v1
-      family_query_quotas:
-        contradiction_resolution: 2
-        inferential_reasoning: 3
-        knowledge_update: 1
-        multi_fact_synthesis: 1
-        summarization: 1
-        temporal_reasoning: 2
-
-    groupmembench:
-      context_profile_id: domain
-      options:
-        evaluation_profile: groupmembench-semantic-qa-v1
-        qa_prompt_profile: groupmembench-qa-v1
-      family_query_quotas:
-        abstention: 2
-        inferential_reasoning: 2
-        knowledge_update: 2
-        multi_fact_synthesis: 2
-        ownership_attribution: 2
-        temporal_reasoning: 2
+# Protocols for catalog sources outside the suite selection. Counts come from the dataset manifest.
+additional_sources:
+  lifebench_zh:
+    context_profile_id: full_year
+    options:
+      evaluation_profile: lifebench-zh-score-points-v2
+      qa_prompt_profile: daily-zh-grounded-qa-v1
+  groupmembench:
+    context_profile_id: domain
+    options:
+      evaluation_profile: groupmembench-semantic-qa-v1
+      qa_prompt_profile: groupmembench-qa-v1

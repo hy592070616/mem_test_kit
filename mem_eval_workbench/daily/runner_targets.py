@@ -21,9 +21,10 @@ from mem_eval.engine.lifecycle import (
     resolve_history_store_policy,
 )
 from mem_eval_workbench.daily.backend_container import ephemeral_backend
+from mem_eval_workbench.daily.routine_sources import competitor_source
 from mem_eval_workbench.daily.runner_deadlines import ExecutorFn, default_subprocess_exec
 from mem_eval_workbench.daily.runner_index import validate_frozen_dir, validate_run_tag
-from mem_eval_workbench.daily.runtime_config import with_sut_pythonpath
+from mem_eval_workbench.daily.runtime_config import prepend_sut_pythonpath, with_sut_pythonpath
 from mem_eval_workbench.daily.suite_config import REPO_ROOT, SuiteConfig, TargetConfig
 
 
@@ -402,7 +403,13 @@ def execute_competitor_target(
     if soft_dl is not None:
         mem_cmd.extend(["--deadline-epoch", str(soft_dl), "--time-limit-seconds", str(limit_s)])
     executor: ExecutorFn = ctx["executor"]
-    mem_rc = executor(mem_cmd, REPO_ROOT, target_env)
+    code = competitor_source(target, target_env)
+    memory_env = dict(target_env)
+    if code:
+        memory_env["PYTHONPATH"] = prepend_sut_pythonpath(
+            code["checkout_dir"], target_env.get("PYTHONPATH", "")
+        )
+    mem_rc = executor(mem_cmd, REPO_ROOT, memory_env)
     if mem_rc not in (0, 3):
         return mem_rc, active_frozen
 

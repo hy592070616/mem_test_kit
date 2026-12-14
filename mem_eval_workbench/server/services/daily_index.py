@@ -421,17 +421,13 @@ def _build_batch_summary(
         is_official_main = bool(suite_meta.get("is_official_main", True))
 
     all_smoke = bool(targets) and all(t.get("is_smoke") for t in targets)
-    selection_keys = {t.get("selection_key") for t in targets}
-    formal_preset = next(
-        (f"daily_{size}" for size in (1152, 862) if f"daily-v1-{size}" in selection_keys),
-        "daily_422",
+    counts = {t["planned"] for t in targets if t.get("planned")}
+    count = next(iter(counts)) if len(counts) == 1 else suite_meta.get("question_count")
+    targeted = bool(
+        suite_meta.get("targeted")
+        or any(str(t.get("selection_key") or "").startswith("targeted-") for t in targets)
     )
-    sampling_preset = str(
-        suite_meta.get("sampling_preset") or ("smoke_8" if all_smoke else formal_preset)
-    )
-    is_smoke = sampling_preset == "smoke_8" or (
-        sampling_preset not in {"targeted", "custom"} and all_smoke
-    )
+    is_smoke = all_smoke or targeted or is_smoke_or_mini_run("", "selection", count)
     is_formal_daily = bool(is_official_main and not is_smoke and trigger_source != "profile_suite")
     completed_targets = sum(1 for t in targets if t.get("status") == "succeeded")
     report_count = sum(1 for t in targets if t.get("has_report"))
@@ -486,7 +482,8 @@ def _build_batch_summary(
         "is_smoke": is_smoke,
         "is_sweep": is_sweep,
         "is_formal_daily": is_formal_daily,
-        "sampling_preset": sampling_preset,
+        "question_count": count,
+        "targeted": targeted,
         "has_summary": has_summary,
         "summary_url": f"/daily-reports/{day_dir.name}/daily-summary.html" if has_summary else "",
         "total_targets": len(targets),

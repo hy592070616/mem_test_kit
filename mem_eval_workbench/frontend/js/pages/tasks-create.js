@@ -17,9 +17,7 @@ export async function launchPage(gen, params, defaultsP) {
   const preselectedIds = new Set((params.get("profiles") || "").split(",").filter(Boolean));
   if (!preselectedIds.size && sysProfiles.length) preselectedIds.add(sysProfiles[0].id);
 
-  const sampleCatalog = state.settings?.samples || {};
   const defaultWorkers = Number(state.settings?.default_workers) || 32;
-  const presetSample = params.get("sample") || (sampleCatalog.extended ? "extended" : "mini");
   const initialQueryIds = parseTargetedIds(params.get("query_ids") || "");
   const evalSetId = params.get("eval_set_id") || "";
   const isTargetedInit = Boolean(initialQueryIds.length || evalSetId);
@@ -192,11 +190,10 @@ export async function launchPage(gen, params, defaultsP) {
     targetedSummary.textContent = "";
     updateSummaryBar();
   });
-  const collectSample = mountSampleEditor(document.getElementById("launch-sample-editor"), state.settings, presetSample, {
+  const collectSample = mountSampleEditor(document.getElementById("launch-sample-editor"), state.settings, state.settings.sampling.initial, {
     output: document.getElementById("launch-sample-count"),
     targetedPanel: targetedWrap,
     startTargeted: isTargetedInit,
-    presetKeys: Object.keys(sampleCatalog).filter((k) => k !== "full"),
     onChange(st) { selection = st; updateSummaryBar(); },
   });
 
@@ -274,7 +271,7 @@ export async function launchPage(gen, params, defaultsP) {
 
     const targeted = selection.view === "targeted";
     const count = targeted ? targetedPicker.ids().length : selection.count;
-    const sampleName = targeted ? "定向题单" : sampleCatalog[selection.preset]?.label || "自选题集";
+    const sampleName = targeted ? "定向题单" : "自选题集";
     if (sw && ids.length === 1) {
       modeBadge.textContent = `参数扫描（${sw.values.length} 变体）`;
       submitBtn.textContent = `启动 ${sw.values.length} 变体参数扫描`;
