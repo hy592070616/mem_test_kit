@@ -29,6 +29,7 @@ if [[ -z "$BUNDLE_PATH" && -n "$(git -C "$SOURCE" status --porcelain)" ]]; then
 fi
 
 mkdir -p "$ROOT/releases"
+chmod 755 "$ROOT/releases"
 if [[ -n "$BUNDLE_PATH" ]]; then
   [[ -f "$BUNDLE_PATH" ]] || { echo "Missing bundle: $BUNDLE_PATH" >&2; exit 2; }
   STAGING="$(mktemp -d "$ROOT/releases/.staging.XXXXXXXX")"
@@ -49,6 +50,8 @@ else
   RELEASE="$(mktemp -d "$ROOT/releases/${COMMIT:0:12}.XXXXXXXX")"
   git -C "$SOURCE" worktree add --detach "$RELEASE" "$COMMIT"
 fi
+# Ensure DynamicUser services (e.g. mem-eval-feishu-report) can traverse and read the release.
+chmod -R a+rX "$RELEASE"
 
 if [[ -z "$SHARED_VENV" && -x "$ROOT/env/venv/bin/python" ]] && ! command -v uv >/dev/null 2>&1; then
   SHARED_VENV="$ROOT/env/venv"
@@ -79,13 +82,24 @@ activate() {
 verify_service() {
   local i
   for ((i = 1; i <= PROBE_RETRIES; i++)); do
-    if curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null \
-      && curl -fsS --max-time 3 "$READY_URL" >/dev/null; then
+    if curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null 2>&1 \
+      && curl -fsS --max-time 3 "$READY_URL" >/dev/null 2>&1; then
       return 0
     fi
     sleep 2
   done
   return 1
+}
+
+verify_feishu() {
+  if [[ -z "$FEISHU_SERVICE_NAME" ]] \
+    || ! systemctl is-enabled "$FEISHU_SERVICE_NAME" >/dev/null 2>&1; then
+    return 0
+  fi
+  systemctl reset-failed "$FEISHU_SERVICE_NAME" >/dev/null 2>&1 || true
+  systemctl restart "$FEISHU_SERVICE_NAME" || return 1
+  sleep 2
+  systemctl is-active --quiet "$FEISHU_SERVICE_NAME"
 }
 
 prune_old_releases() {
@@ -107,10 +121,7 @@ prune_old_releases() {
 }
 
 activate "$RELEASE"
-if systemctl restart "$SERVICE_NAME" && verify_service; then
-  if [[ -n "$FEISHU_SERVICE_NAME" ]] && systemctl is-enabled "$FEISHU_SERVICE_NAME" >/dev/null 2>&1; then
-    systemctl restart "$FEISHU_SERVICE_NAME"
-  fi
+if systemctl restart "$SERVICE_NAME" && verify_service && verify_feishu; then
   prune_old_releases
   echo "Verified $COMMIT. Retaining previous release at $PREVIOUS"
   exit 0
@@ -121,4 +132,5 @@ activate "$PREVIOUS"
 if ! systemctl restart "$SERVICE_NAME" || ! verify_service; then
   echo "Rollback readiness failed. Check service logs." >&2
 fi
+verify_feishu || echo "Feishu service rollback check failed. Check service logs." >&2
 exit 1
