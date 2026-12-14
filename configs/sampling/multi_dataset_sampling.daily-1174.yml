@@ -16,7 +16,7 @@ sampling:
         inferential_reasoning: 48
 
     longmemeval:
-      selection_key: daily-v1-444:longmemeval
+      selection_key: daily-v1-422:longmemeval
       context_profile_id: longmemeval_s
       options:
         evaluation_profile: longmemeval-cleaned-2025-09
@@ -30,7 +30,7 @@ sampling:
         abstention: 15
 
     personamem:
-      selection_key: daily-v1-444:personamem
+      selection_key: daily-v1-422:personamem
       context_profile_id: 32k
       family_query_quotas:
         preference_personalization: 10
@@ -43,7 +43,7 @@ sampling:
         profile_policy: official_system_profile
 
     beam:
-      selection_key: daily-v1-444:beam
+      selection_key: daily-v1-422:beam
       context_profile_id: 100k
       options:
         evaluation_profile: beam-b2da22e-official-rubric

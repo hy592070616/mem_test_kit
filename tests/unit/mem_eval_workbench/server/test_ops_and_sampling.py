@@ -108,9 +108,14 @@ def test_cache_storage_counts_wal_and_shm(tmp_path: Path) -> None:
 
 def test_sampling_presets_targeted_preview_and_eval_sets(tmp_path: Path) -> None:
     presets = sampling_service.catalog()
+    assert presets["daily"]["count"] == 422
     assert presets["extended"]["count"] == 1152
     assert presets["full"]["count"] == 1174
     assert presets["locomo_refined_full"]["count"] == 1382
+    kit = Path(__file__).resolve().parents[4]
+    daily_path, daily_doc = sampling_service.sampling_contract(kit, "daily")
+    assert daily_doc is None and daily_path is not None
+    assert daily_path.name == "multi_dataset_sampling.daily-422.yml"
     assert sampling_service.validate_sample("locomo_refined_full") == "locomo_refined_full"
     assert "one" in presets
     assert "mini" in presets
@@ -165,3 +170,23 @@ def test_sampling_presets_targeted_preview_and_eval_sets(tmp_path: Path) -> None
 
     with pytest.raises(ValueError, match="无效的定向题单 ID"):
         sampling_service.get_eval_set(tmp_path, "../escape")
+
+
+def test_console_custom_subset_reuses_daily_422_selection_pool() -> None:
+    kit = Path(__file__).resolve().parents[4]
+    path, doc = sampling_service.sampling_contract(
+        kit,
+        {
+            "view": "dataset",
+            "quotas": {
+                "locomo_refined": {"single_fact_recall": 10},
+                "longmemeval": {"single_fact_recall": 10},
+                "personamem": {"preference_personalization": 10},
+                "beam": {"single_fact_recall": 10},
+            },
+        },
+    )
+    assert path is None and isinstance(doc, dict)
+    sources = doc["sampling"]["sources"]
+    for src in ("locomo_refined", "longmemeval", "personamem", "beam"):
+        assert sources[src]["options"]["selection_pool"]["selection_key"] == f"daily-v1-422:{src}"

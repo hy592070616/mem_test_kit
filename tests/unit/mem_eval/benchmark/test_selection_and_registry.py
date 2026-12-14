@@ -317,6 +317,17 @@ def test_daily_locomo_expansion_preserves_selection_keys(previous: int, expanded
                 assert request.selection_key == before[source_id].selection_key
 
 
+def test_all_daily_presets_share_daily_422_core_selection_keys() -> None:
+    core_sources = ("locomo_refined", "longmemeval", "personamem", "beam")
+    for size in (422, 444, 862, 884, 1152, 1174):
+        path = _CONFIGS_DIR / f"multi_dataset_sampling.daily-{size}.yml"
+        requests = parse_sampling_config(yaml.safe_load(path.read_text(encoding="utf-8")))
+        for source_id in core_sources:
+            assert requests[source_id].selection_key == f"daily-v1-422:{source_id}", (
+                f"daily-{size} drifted selection_key for {source_id}"
+            )
+
+
 def test_perltqa_daily_presets_retain_curated_questions() -> None:
     source_id = "perltqa_zh"
     catalog = Path("datasets/daily-v1")

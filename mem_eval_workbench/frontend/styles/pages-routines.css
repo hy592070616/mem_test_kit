@@ -82,7 +82,55 @@
 .routine-editor .daily-target-item { overflow-wrap: anywhere; }
 .routine-editor .daily-schedule-times label { align-self: end; }
 #launch-sample-editor .sample-views { flex-wrap: wrap; }
-.sample-locomo { color: var(--ink-2); font-size: 0.86rem; }
+.sample-locomo {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  font-size: 0.84rem;
+}
+.sample-locomo-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+.sample-locomo-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.sample-locomo-title strong { color: var(--ink); font-size: 0.88rem; font-weight: 620; }
+.sample-locomo-meta { color: var(--muted); font-size: 0.8rem; }
+.sample-locomo-note {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+.sample-locomo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 8px;
+}
+.sample-locomo-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.sample-locomo-card strong { color: var(--ink); font-size: 0.82rem; font-weight: 560; }
+.sample-locomo-stat { display: inline-flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sample-locomo-stat span { color: var(--accent); font-weight: 620; font-size: 0.82rem; }
+.sample-locomo-stat small { color: var(--muted); font-size: 0.74rem; }
 @media (min-width: 1520px) {
   .routine-card-meta { grid-template-columns: max-content 1.2fr max-content 1fr; }
   .routine-card-meta dt:nth-of-type(2) { grid-column: 1; grid-row: 2; }

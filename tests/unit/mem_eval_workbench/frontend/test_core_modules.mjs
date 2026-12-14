@@ -39,6 +39,10 @@ import {
   parseHashRoute,
   resolveNavSection,
 } from "../../../../mem_eval_workbench/frontend/js/core/router.js";
+import {
+  renderLocomoOverview,
+  sampleLabel,
+} from "../../../../mem_eval_workbench/frontend/js/components/sample-editor.js";
 import { state } from "../../../../mem_eval_workbench/frontend/js/core/state.js";
 import {
   filterStandaloneTasks,
@@ -391,4 +395,35 @@ test("view cache evicts the least recently accessed view and stores the payload 
   assert.ok(!("sig" in saved));
   assert.equal(readViewCache("task:1", storage).sig, JSON.stringify(saved.value));
   invalidateViewCache("", storage);
+});
+
+test("renderLocomoOverview renders dimension breakdown cards and percentages", () => {
+  const html = renderLocomoOverview(
+    {
+      count: 1382,
+      quotas: {
+        locomo_refined: {
+          single_fact_recall: 802,
+          multi_fact_synthesis: 213,
+          temporal_reasoning: 299,
+          inferential_reasoning: 68,
+        },
+      },
+    },
+    {
+      single_fact_recall: "单跳事实召回",
+      multi_fact_synthesis: "多跳事实综合",
+      temporal_reasoning: "时序推理",
+      inferential_reasoning: "推断推理",
+    },
+  );
+  assert.match(html, /LoCoMo Refined 全量题集/);
+  assert.match(html, /10 段完整对话 · 4 个测试维度 · 共 1382 题/);
+  assert.match(html, /单跳事实召回/);
+  assert.match(html, /802 题/);
+  assert.match(html, /58\.0%/);
+  assert.match(html, /时序推理/);
+  assert.match(html, /299 题/);
+  assert.equal(renderLocomoOverview(null), "");
+  assert.equal(sampleLabel("daily", { daily: { label: "每日标准集" } }), "每日标准集");
 });

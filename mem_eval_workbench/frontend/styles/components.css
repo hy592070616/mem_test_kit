@@ -313,7 +313,7 @@ a.quick-chip {
 .sample-row .memory-switch { align-self: center; line-height: 1; }
 .sample-row strong { font-weight: 550; }
 .sample-row small { white-space: nowrap; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
-.sample-row.is-partial .memory-switch input:checked + span { background: #d97706; border-color: var(--warn-ink); }
+.sample-row.is-partial .memory-switch input:checked + span { background: #d98218; border-color: var(--warn-border); }
 .sample-row.is-partial small { color: var(--warn-ink); font-weight: 560; }
 #launch-sample-editor .sample-toolbar { align-items: center; }
 #launch-sample-editor .sample-actions { flex-wrap: wrap; gap: 5px; }
