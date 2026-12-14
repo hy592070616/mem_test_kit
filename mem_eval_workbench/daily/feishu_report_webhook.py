@@ -28,6 +28,7 @@ _DEFAULT_TITLE = "agent memory评测日报"
 _STATUS_LABELS: dict[str, str] = {
     "succeeded": "成功",
     "failed": "失败",
+    "interrupted": "已中断",
     "time_boxed": "达到时间上限",
 }
 

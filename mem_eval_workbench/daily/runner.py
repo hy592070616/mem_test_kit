@@ -117,6 +117,7 @@ def _build_notification_payload(
         "time_boxed_targets": sum(
             1 for e in entries if e["status"] in {"time_boxed", "skipped_time_boxed"}
         ),
+        "interrupted_targets": sum(1 for e in entries if e["status"] == "interrupted"),
         "failed_targets": sum(1 for e in entries if e["status"] == "failed"),
         "regression_alert_count": len(regression_alerts),
         "regression_alerts": regression_alerts,
@@ -287,7 +288,9 @@ def _run_single_target_in_suite(
     )
     state.interrupted = state.interrupted or interrupted
     elapsed = time.perf_counter() - started
-    if rc == 0:
+    if interrupted:
+        status = "interrupted"
+    elif rc == 0:
         status = "succeeded"
     elif rc == 3:
         status = "time_boxed"
@@ -381,17 +384,21 @@ def run_daily_suite(
             "summary": report_paths["summary"],
             "trend": report_paths["trend"],
             "time_boxed": state.any_time_boxed,
+            "interrupted": state.interrupted,
             "max_wall_hours": deadlines.effective_max_hours,
             "regression_alerts": regression_alerts,
             "entries": state.entries,
         }
         webhook_url = os.getenv("DAILY_NOTIFY_WEBHOOK_URL", "").strip()
         if webhook_url:
-            suite_status = (
-                "failed"
-                if state.any_failed
-                else ("time_boxed" if state.any_time_boxed else "succeeded")
-            )
+            if state.interrupted:
+                suite_status = "interrupted"
+            elif state.any_failed:
+                suite_status = "failed"
+            elif state.any_time_boxed:
+                suite_status = "time_boxed"
+            else:
+                suite_status = "succeeded"
             result_summary["notification"] = notify_webhook(
                 webhook_url,
                 payload=_build_notification_payload(
@@ -402,7 +409,9 @@ def run_daily_suite(
                     paths=report_paths,
                 ),
             )
-        final_code = 1 if state.any_failed else (3 if state.any_time_boxed else 0)
+        final_code = (
+            1 if state.any_failed else (3 if (state.any_time_boxed or state.interrupted) else 0)
+        )
         can_prune = (
             not state.interrupted and opts.prune_keep_days is not None and opts.prune_keep_days >= 1
         )

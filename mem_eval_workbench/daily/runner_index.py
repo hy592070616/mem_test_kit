@@ -341,7 +341,14 @@ def write_daily_index(
             return f"{val:,}{suffix}"
         return f"{val}{suffix}"
 
-    status_labels = {"succeeded": "成功", "failed": "失败", "completed_with_errors": "部分异常"}
+    status_labels = {
+        "succeeded": "成功",
+        "failed": "失败",
+        "completed_with_errors": "部分异常",
+        "interrupted": "已中断",
+        "time_boxed": "达到时间上限",
+        "skipped_time_boxed": "超时跳过",
+    }
     summary_files = (
         ("daily-summary.html", "汇总对比报告 (HTML)"),
         ("daily-summary.md", "汇总对比报告 (Markdown)"),
