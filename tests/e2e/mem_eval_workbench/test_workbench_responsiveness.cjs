@@ -437,10 +437,10 @@ test("inspector separates dataset, sample and question numbers while backend sta
   const strip = page.locator("#mi-context-strip");
   try {
     await page.locator("#mi-badge-questions").filter({hasText: "7 错 / 12"}).waitFor({state: "attached", timeout: 3000});
-    assert.match(await strip.innerText(), /数据集 BEAM.*对话样本 50.*关联 12 题/s);
+    assert.match(await strip.innerText(), /当前选中.*数据集 BEAM.*对话样本 50.*关联 12 题.*本样本错题 \(7\)/s);
     assert.doesNotMatch(await strip.innerText(), /beam:100k|#1–#12/);
-    assert.equal(await strip.locator('[aria-current="true"]').textContent(), "#12");
-    await strip.getByText("#3", {exact:true}).click();
+    assert.equal(await strip.locator('[aria-current="true"]').textContent(), "第 12 题");
+    await strip.getByText("第 3 题", {exact:true}).click();
     await page.waitForURL(/query=q3/);
     await strip.locator("summary").click();
     assert.match(await strip.innerText(), /beam:100k:10.*报告题号 #1–#12/s);
