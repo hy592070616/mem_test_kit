@@ -3,26 +3,27 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from collections.abc import Sequence
 
-from mem_eval.common.errors import ConfigError, ExitCode, LockConflictError, MemEvalError
+from mem_eval.common.errors import ConfigError, ExitCode
+from mem_eval_workbench.cli.terminal import CliParser, failure
 
 _SUBCOMMANDS: dict[str, str] = {
-    "ctl": "评测控制面操作（gateway/run/scheduler/campaign/doctor/finalize/memory-store）",
-    "e2e": "端到端基准评测执行器（write -> recall -> LLM judge）",
-    "ir": "离线组件级检索评测执行器（IR metrics）",
-    "scheduler": "RunStore 调度工作进程",
-    "cache-doctor": "SQLite LLM 响应缓存只读诊断与离线清理",
-    "identity": "方法指纹与运行时身份计算工具",
+    "ctl": "管理网关、评测任务、调度与存储",
+    "e2e": "端到端评测（写入、召回、模型判分）",
+    "ir": "评测离线检索指标",
+    "scheduler": "启动 RunStore 调度工作进程",
+    "cache-doctor": "诊断或离线清理模型响应缓存",
+    "identity": "计算方法指纹与运行时身份",
 }
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = CliParser(
         prog="mem-eval",
-        description="Mem Eval Kit 核心评测引擎命令行入口",
+        description="记忆评测引擎",
     )
+    parser.commands = _SUBCOMMANDS
     parser.add_argument(
         "command",
         choices=tuple(_SUBCOMMANDS.keys()),
@@ -68,18 +69,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _dispatch(ns.command, rest)
     except SystemExit as exc:
         return int(exc.code) if isinstance(exc.code, int) else int(ExitCode.RUNTIME_ERROR)
-    except LockConflictError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(ExitCode.LOCK_CONFLICT)
-    except (ConfigError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(ExitCode.CONFIG_ERROR)
-    except MemEvalError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(exc.exit_code)
     except Exception as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return int(ExitCode.RUNTIME_ERROR)
+        return failure(f"{parser.prog} {ns.command}", exc)
 
 
 if __name__ == "__main__":
