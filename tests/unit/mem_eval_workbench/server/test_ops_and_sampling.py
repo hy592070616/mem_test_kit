@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from mem_eval_workbench.server.config import default_kit_root
 from mem_eval_workbench.server.errors import ConflictError
 from mem_eval_workbench.server.services import (
     environment_service,
@@ -106,21 +107,14 @@ def test_cache_storage_counts_wal_and_shm(tmp_path: Path) -> None:
     assert usage["embedding"] == {"bytes": 0, "databases": 0}
 
 
-def test_sampling_presets_targeted_preview_and_eval_sets(tmp_path: Path) -> None:
-    presets = sampling_service.catalog()
-    assert presets["daily"]["count"] == 422
-    assert presets["extended"]["count"] == 1152
-    assert presets["full"]["count"] == 1174
-    assert presets["locomo_refined_full"]["count"] == 1382
-    kit = Path(__file__).resolve().parents[4]
-    daily_path, daily_doc = sampling_service.sampling_contract(kit, "daily")
-    assert daily_doc is None and daily_path is not None
-    assert daily_path.name == "multi_dataset_sampling.daily-422.yml"
-    assert sampling_service.validate_sample("locomo_refined_full") == "locomo_refined_full"
-    assert "one" in presets
-    assert "mini" in presets
-    assert presets["one"]["count"] >= 1
-    assert sampling_service.validate_sample("mini") == "mini"
+def test_sampling_capacity_targeted_preview_and_eval_sets(tmp_path: Path) -> None:
+    catalog = sampling_service.catalog()
+    assert sampling_service.sample_count(catalog["initial"]) == 1152
+    assert sampling_service.count_quotas(catalog["capacity"]) == 1174
+    assert sampling_service.count_quotas(catalog["native_locomo"]) == 1382
+    for bad in ("locomo_refined_full", "one", "mini", {}, {"view": "dataset", "quotas": {}}):
+        with pytest.raises(ValueError):
+            sampling_service.validate_sample(bad)
 
     bench = tmp_path / "bench"
     ds_dir = bench / "datasets" / "daily-v1"
@@ -172,9 +166,41 @@ def test_sampling_presets_targeted_preview_and_eval_sets(tmp_path: Path) -> None
         sampling_service.get_eval_set(tmp_path, "../escape")
 
 
+def test_original_locomo_dimensions_do_not_limit_other_sources_to_native_quotas() -> None:
+    data = sampling_service.catalog()
+    kit = default_kit_root()
+    native = data["native_locomo"]["locomo_refined"]
+    full = {"view": "dataset", "quotas": data["native_locomo"]}
+    assert (
+        sampling_service.sampling_contract(kit, full)["sampling"]["selection_key"]
+        == "weekly-locomo-refined-full-v1"
+    )
+    quotas = {
+        "locomo_refined": {"temporal_reasoning": native["temporal_reasoning"]},
+        "longmemeval": {"single_fact_recall": 3},
+    }
+    sample = {"view": "dimension", "quotas": quotas}
+    sources = sampling_service.sampling_contract(kit, sample)["sampling"]["sources"]
+    assert sources["locomo_refined"]["family_query_quotas"] == quotas["locomo_refined"]
+    assert "selection_pool" not in sources["locomo_refined"]["options"]
+    assert (
+        sources["longmemeval"]["options"]["selection_pool"]["family_query_quotas"]
+        == data["capacity"]["longmemeval"]
+    )
+    for invalid in [
+        {"temporal_reasoning": native["temporal_reasoning"] - 1},
+        {**native, "single_fact_recall": 190},
+        {"single_fact_recall": 0},
+    ]:
+        with pytest.raises(ValueError, match="无效的测试维度或题数"):
+            sampling_service.validate_sample(
+                {"view": "dataset", "quotas": {"locomo_refined": invalid}}
+            )
+
+
 def test_console_custom_subset_reuses_daily_422_selection_pool() -> None:
-    kit = Path(__file__).resolve().parents[4]
-    path, doc = sampling_service.sampling_contract(
+    kit = default_kit_root()
+    doc = sampling_service.sampling_contract(
         kit,
         {
             "view": "dataset",
@@ -186,7 +212,6 @@ def test_console_custom_subset_reuses_daily_422_selection_pool() -> None:
             },
         },
     )
-    assert path is None and isinstance(doc, dict)
     sources = doc["sampling"]["sources"]
     for src in ("locomo_refined", "longmemeval", "personamem", "beam"):
         assert sources[src]["options"]["selection_pool"]["selection_key"] == f"daily-v1-422:{src}"

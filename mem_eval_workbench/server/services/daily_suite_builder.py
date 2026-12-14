@@ -38,7 +38,7 @@ class TargetBuildOptions:
 class ProfileSuiteLaunchSpec:
     """Orthogonal 4D launch options for ``launch_profile_suite``."""
 
-    sample: Any = "mini"
+    sample: Any = None
     model_profile_id: str | None = None
     sut_source_cfg: Mapping[str, Any] | None = None
     runtime: Mapping[str, Any] | None = None
@@ -234,14 +234,12 @@ def build_target_entry(
     subject_type = "agent_memory" if subject == "agent_memory" else "competitor"
     template = _load_template_target(kit, subject)
 
-    sampling_path, sampling_doc = sampling.sampling_contract(kit, cfg["sample"])
-    if sampling_doc is not None:
-        fname = f"sampling-{opts.artifact_suffix}.yml" if opts.artifact_suffix else "sampling.yml"
-        sampling_path = Path(folder) / fname
-        sampling_path.write_text(
-            yaml.safe_dump(sampling_doc, allow_unicode=True, sort_keys=False),
-            encoding="utf-8",
-        )
+    sampling_doc = sampling.sampling_contract(kit, cfg["sample"])
+    fname = f"sampling-{opts.artifact_suffix}.yml" if opts.artifact_suffix else "sampling.yml"
+    sampling_path = Path(folder) / fname
+    sampling_path.write_text(
+        yaml.safe_dump(sampling_doc, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
 
     primary_cutoff = int(cfg.get("cutoff") or 10)
     raw_cutoffs = cfg.get("cutoffs")
@@ -353,18 +351,6 @@ def write_suite(
     return suite_path
 
 
-def _sample_preset_label(sample: Any) -> str:
-    if sample == "locomo_refined_full":
-        return sample
-    if sample == "mini":
-        return "smoke_8"
-    if sample == "extended":
-        return "daily_1152"
-    if isinstance(sample, Mapping) and sample.get("kind") == "targeted":
-        return "targeted"
-    return "custom"
-
-
 def _load_available_models(
     task_root: Path | None,
     *,
@@ -460,7 +446,7 @@ def synthesize_profile_suite(
     *,
     context: Any,
     spec: ProfileSuiteLaunchSpec,
-) -> tuple[Path, list[str], dict[str, str], str]:
+) -> tuple[Path, list[str], dict[str, str]]:
     """Write ``<batch_dir>/.console-suite/suite.yml`` and return targets + env overrides."""
     if not system_profiles:
         raise ValueError("请至少选择一个记忆方案")
@@ -535,4 +521,4 @@ def synthesize_profile_suite(
         credential=context.credential,
         spec=spec,
     )
-    return suite_yml, target_ids, extra_env, _sample_preset_label(spec.sample)
+    return suite_yml, target_ids, extra_env

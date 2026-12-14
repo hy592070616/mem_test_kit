@@ -38,7 +38,7 @@ export async function dailyPage(gen, query, opts = {}) {
          <small>${periodCopy} · 正在加载报告目录…</small>
        </div>
        <div class="actions">
-         <a class="btn" href="#/tasks?schedule=1">定时评测</a>
+         <a class="btn" href="#/tasks?schedule=1">定时任务管理</a>
          <div class="daily-tabs" role="tablist" aria-label="趋势视图">
            <button type="button" role="tab" data-daily-tab="trend" aria-selected="${initialTab === "trend"}">趋势图</button>
            <button type="button" role="tab" data-daily-tab="archive" aria-selected="${initialTab === "archive"}">报告归档 <span class="tab-count">…</span></button>
@@ -122,7 +122,7 @@ export async function dailyPage(gen, query, opts = {}) {
 
   function renderBatches() {
     if (!days.length) {
-      batchesEl.innerHTML = empty(`尚无${label}报告`, btn("#/tasks?schedule=1", "设置定时评测"));
+      batchesEl.innerHTML = empty(`尚无${label}报告`, btn("#/tasks?schedule=1", "管理定时任务"));
       syncDailyDiff();
       return;
     }
@@ -199,7 +199,7 @@ export async function dailyPage(gen, query, opts = {}) {
     const wasHidden = trendFrame.hidden;
     trendFrame.hidden = !catalog.has_trend || !days.length;
     if (trendFrame.hidden) {
-      chartStatus.innerHTML = empty(`暂无${label}趋势数据`, btn("#/tasks?schedule=1", "设置定时评测"));
+      chartStatus.innerHTML = empty(`暂无${label}趋势数据`, btn("#/tasks?schedule=1", "管理定时任务"));
       chartStatus.hidden = false;
     } else if (wasHidden) {
       chartStatus.textContent = `正在加载${label}趋势图…`;

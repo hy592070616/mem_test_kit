@@ -339,8 +339,8 @@ def check_dependency_drift(base_sut: Path | None, checkout_dir: Path | None) -> 
     )
 
 
-def _verify_clean_checkout(checkout_dir: Path, expected_commit: str) -> bool:
-    if not (checkout_dir / "jiuwen_memory/api").is_dir() or not (checkout_dir / ".git").exists():
+def _verify_clean_checkout(checkout_dir: Path, expected_commit: str, required_path: str) -> bool:
+    if not (checkout_dir / required_path).exists() or not (checkout_dir / ".git").exists():
         return False
     head = run_git(["-C", str(checkout_dir), "rev-parse", "HEAD"], timeout=10.0)
     if head.returncode != 0 or head.stdout.strip() != expected_commit:
@@ -349,18 +349,20 @@ def _verify_clean_checkout(checkout_dir: Path, expected_commit: str) -> bool:
     return status.returncode == 0 and not status.stdout.strip()
 
 
-def _select_checkout_target(checkouts_root: Path, commit: str) -> tuple[Path, bool]:
+def _select_checkout_target(
+    checkouts_root: Path, commit: str, required_path: str
+) -> tuple[Path, bool]:
     target = checkouts_root / commit[:12]
     if not target.exists():
         return target, False
-    if _verify_clean_checkout(target, commit):
+    if _verify_clean_checkout(target, commit, required_path):
         return target.resolve(), True
     head = run_git(["-C", str(target), "rev-parse", "HEAD"], timeout=10.0)
     head_sha = head.stdout.strip() if head.returncode == 0 else ""
     if head_sha and head_sha != commit:
         target = checkouts_root / commit
         if target.exists():
-            if _verify_clean_checkout(target, commit):
+            if _verify_clean_checkout(target, commit, required_path):
                 return target.resolve(), True
             shutil.rmtree(target, ignore_errors=True)
     else:
@@ -368,14 +370,18 @@ def _select_checkout_target(checkouts_root: Path, commit: str) -> tuple[Path, bo
     return target, False
 
 
-def materialize_checkout(bench: Path, mirror_dir: Path, commit: str) -> Path:
+def materialize_checkout(
+    bench: Path, mirror_dir: Path, commit: str, *, required_path: str = "jiuwen_memory/api"
+) -> Path:
     """Create or reuse an immutable detached checkout for ``commit``."""
     checkouts_root = bench / "env" / "sut-checkouts"
+    if required_path != "jiuwen_memory/api":
+        checkouts_root = bench / "env" / "competitor-checkouts" / mirror_dir.stem
     checkouts_root.mkdir(parents=True, exist_ok=True)
     lock_path = checkouts_root / ".checkout.lock"
     with lock_path.open("a", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        target, ready = _select_checkout_target(checkouts_root, commit)
+        target, ready = _select_checkout_target(checkouts_root, commit, required_path)
         if ready:
             return target
         tmp_dir = checkouts_root / f".tmp-{commit[:12]}-{uuid4().hex[:8]}"
@@ -392,10 +398,10 @@ def materialize_checkout(bench: Path, mirror_dir: Path, commit: str) -> Path:
             if co_proc.returncode != 0:
                 detail = co_proc.stderr.strip() or co_proc.stdout.strip()
                 raise SUTSourceError(f"无法检出目标提交 {commit[:12]}：{detail}")
-            if not (tmp_dir / "jiuwen_memory/api").is_dir():
-                raise SUTSourceError(
-                    "所选仓库/分支缺少 jiuwen_memory/api 目录，不是有效的 Agent Memory 代码仓"
-                )
+            if not (tmp_dir / required_path).exists():
+                raise SUTSourceError(f"所选仓库或提交缺少 {required_path}")
+            if not _verify_clean_checkout(tmp_dir, commit, required_path):
+                raise SUTSourceError(f"检出目录与提交 {commit[:12]} 不一致")
             os.replace(tmp_dir, target)
             return target.resolve()
         except Exception:

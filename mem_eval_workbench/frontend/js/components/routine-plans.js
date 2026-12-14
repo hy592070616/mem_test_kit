@@ -28,28 +28,29 @@ export function launchModes(plansResp, current) {
   const modes = [{ id: "", label: "自定义评测" }, ...(plansResp?.plans || [])];
   return `<nav class="launch-modes" aria-label="发起方式">${modes.map(({ id, label }) =>
     `<a href="#/launch${id ? "?plan=" + encodeURIComponent(id) : ""}"${current === id ? ' aria-current="page"' : ""}>${escapeHTML(label)}</a>`
-  ).join("")}</nav>${plansResp ? "" : '<p class="schedule-warn">定时评测加载失败，请刷新重试。自定义评测仍可使用。</p>'}`;
+  ).join("")}</nav>${plansResp ? "" : '<p class="schedule-warn">定时任务加载失败，请刷新重试。自定义评测仍可使用。</p>'}`;
 }
 
-export function runStatusHtml(status, manual = false) {
+export function runStatusHtml(status) {
   if (typeof status?.active !== "boolean") {
     return '<div class="routine-notice">暂时无法确认批次状态，正在自动重试。</div>';
   }
-  if (!status.active) return manual ? '<span class="routine-ready">当前可运行</span>' : "";
+  if (!status.active) return "";
   const id = status.batch_id;
   const link = id ? `<a class="btn" href="#/suite/${encodeURIComponent(id)}" target="_blank" rel="noopener">查看进度 ↗</a>` : "";
   return `<div class="routine-notice"><span><strong>批次 ${escapeHTML(id || "")} 正在运行</strong>
     同时只能运行一个批次。可先确认配置，待当前批次结束后手动启动，不会自动排队。</span>${link}</div>`;
 }
 
-export function updateRunStatus(main, status, manual = false) {
+export function updateRunStatus(main, status) {
   const slot = main.querySelector("#routine-status");
-  const html = runStatusHtml(status, manual);
+  const html = runStatusHtml(status);
   if (slot.innerHTML !== html) slot.innerHTML = html;
-  if (!manual) return;
-  const hint = main.querySelector("#routine-run-hint");
-  const ready = status?.active === false;
-  hint.hidden = ready;
-  hint.textContent = status?.active ? "当前批次结束后可运行" : "正在确认批次状态…";
-  main.querySelector("#routine-editor-run").hidden = !ready;
+  for (const button of main.querySelectorAll("[data-routine-run]")) {
+    const empty = button.dataset.empty === "true";
+    const noKit = button.dataset.noKit === "true";
+    button.disabled = noKit || empty || status?.active !== false || Boolean(button.closest("[data-launching]"));
+    button.title = noKit ? "无法确认评测工具版本" : empty ? "请先选择运行方案" : status?.active ? "已有批次正在运行" :
+      status?.active === false ? "按已保存的配置手动运行一次" : "正在确认批次状态";
+  }
 }

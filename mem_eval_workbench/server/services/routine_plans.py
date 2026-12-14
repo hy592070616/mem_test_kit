@@ -1,7 +1,7 @@
 """Routine evaluation plans (weekday daily + Saturday LoCoMo weekly): persistence and scheduler.
 
-Each plan has its own enable switch, targets, SUT source, trigger time, deadline, sampling
-preset, and trigger history in ``<reports_root>/.routine-plans.json``. A legacy
+Each plan has its own enable switch, targets, SUT source, trigger time, deadline, explicit
+selection, and trigger history in ``<reports_root>/.routine-plans.json``. A legacy
 ``.daily-schedule.json`` is converted once on first read and left in place for rollback.
 """
 
@@ -21,8 +21,10 @@ from typing import Any
 from mem_eval.common.atomic_io import atomic_write_json, file_lock
 from mem_eval.common.timefmt import SHANGHAI_TZ
 from mem_eval_workbench.daily.routine_origin import PLAN_DAILY, PLAN_IDS, PLAN_WEEKLY
+from mem_eval_workbench.daily.routine_sources import default_competitors, validate_code
 from mem_eval_workbench.server.config import DEFAULT_SUT_REF, DEFAULT_SUT_REPO
 from mem_eval_workbench.server.errors import ConflictError, NotFoundError
+from mem_eval_workbench.server.services import routine_migration, sampling_service
 
 logger = logging.getLogger(__name__)
 
@@ -31,16 +33,6 @@ PLANS_LOCK = ".routine-plans.lock"
 LEGACY_SCHEDULE_FILENAME = ".daily-schedule.json"
 TIME_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 _HISTORY_KEYS = ("last_triggered_at", "last_status", "last_batch_id", "last_triggered_date")
-
-DAILY_PRESETS: tuple[dict[str, str], ...] = (
-    {"id": "daily_1152", "label": "1152 题正式日评"},
-    {"id": "daily_862", "label": "862 题旧版日评"},
-    {"id": "daily_422", "label": "422 题旧版日评"},
-    {"id": "smoke_8", "label": "8 题快速冒烟"},
-)
-WEEKLY_PRESETS: tuple[dict[str, str], ...] = (
-    {"id": "locomo_refined_full", "label": "LoCoMo Refined 全量（1,382 题）"},
-)
 
 
 @dataclass(frozen=True)
@@ -51,20 +43,13 @@ class PlanSpec:
     label: str
     weekdays: tuple[int, ...]
     weekday_label: str
-    presets: tuple[dict[str, str], ...]
     default_deadline: str
     is_official_main: bool | None
 
-    @property
-    def preset_ids(self) -> frozenset[str]:
-        return frozenset(item["id"] for item in self.presets)
-
 
 PLAN_SPECS: dict[str, PlanSpec] = {
-    PLAN_DAILY: PlanSpec(
-        PLAN_DAILY, "工作日日评", (0, 1, 2, 3, 4), "周一至周五", DAILY_PRESETS, "08:00", None
-    ),
-    PLAN_WEEKLY: PlanSpec(PLAN_WEEKLY, "LoCoMo 周评", (5,), "每周六", WEEKLY_PRESETS, "", False),
+    PLAN_DAILY: PlanSpec(PLAN_DAILY, "工作日日评", (0, 1, 2, 3, 4), "周一至周五", "08:00", None),
+    PLAN_WEEKLY: PlanSpec(PLAN_WEEKLY, "LoCoMo 周评", (5,), "每周六", "", False),
 }
 
 
@@ -76,9 +61,11 @@ def plan_spec(plan_id: str) -> PlanSpec:
     return spec
 
 
-def all_sampling_presets() -> list[dict[str, str]]:
-    """Return every preset accepted by any routine plan (for custom manual runs)."""
-    return [dict(item) for spec in PLAN_SPECS.values() for item in spec.presets]
+def _initial_sample(spec: PlanSpec) -> dict[str, Any]:
+    data = sampling_service.catalog()
+    if spec.plan_id == PLAN_WEEKLY:
+        return {"view": "dataset", "quotas": data["native_locomo"]}
+    return data["initial"]
 
 
 def default_plan(spec: PlanSpec, available_targets: list[dict[str, Any]] | None = None) -> dict:
@@ -88,13 +75,10 @@ def default_plan(spec: PlanSpec, available_targets: list[dict[str, Any]] | None 
         "trigger_at": "00:00",
         "deadline_at": spec.default_deadline,
         "targets": [t["id"] for t in (available_targets or []) if t.get("enabled")],
-        "sampling_preset": spec.presets[0]["id"],
-        "sut_mode": "branch",
+        "sample": _initial_sample(spec),
         "sut_repo": DEFAULT_SUT_REPO,
         "sut_ref": DEFAULT_SUT_REF,
-        "sut_mr": "",
-        "update_kit": False,
-        "update_competitors": False,
+        "competitors": default_competitors(),
         "misfire_grace_minutes": 15,
         **{key: "" for key in _HISTORY_KEYS},
     }
@@ -108,8 +92,6 @@ def _legacy_to_plans(legacy: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
         "sut_repo",
         "sut_ref",
         "sut_mr",
-        "update_kit",
-        "update_competitors",
         "misfire_grace_minutes",
     )
     daily_fields = ("trigger_at", "deadline_at", "sampling_preset", *_HISTORY_KEYS)
@@ -139,33 +121,48 @@ def _read_json_dict(path: Path) -> dict[str, Any] | None:
 def _load_saved_plans(root: Path) -> tuple[dict[str, dict[str, Any]], bool]:
     """Read the legacy file only when the new file does not exist."""
     doc = _read_json_dict(root / PLANS_FILENAME)
-    if doc is not None:
-        raw = doc.get("plans")
-        if (
-            doc.get("schema_version") != 1
-            or not isinstance(raw, dict)
-            or not all(isinstance(raw.get(pid), dict) for pid in PLAN_IDS)
-        ):
-            raise ValueError("例行计划文件格式或版本错误")
-        return {pid: dict(raw[pid]) for pid in PLAN_IDS}, False
-    legacy = _read_json_dict(root / LEGACY_SCHEDULE_FILENAME)
-    if legacy is not None:
-        return _legacy_to_plans(legacy), True
-    return {pid: {} for pid in PLAN_IDS}, False
+    if doc is None:
+        legacy = _read_json_dict(root / LEGACY_SCHEDULE_FILENAME)
+        if legacy is None:
+            return {pid: {} for pid in PLAN_IDS}, False
+        doc = {"schema_version": 1, "plans": _legacy_to_plans(legacy)}
+    version = doc.get("schema_version")
+    raw = doc.get("plans")
+    if (
+        version not in (1, 2)
+        or not isinstance(raw, dict)
+        or not all(isinstance(raw.get(pid), dict) for pid in PLAN_IDS)
+    ):
+        raise ValueError("例行计划文件格式或版本错误")
+    if version == 1:
+        raw = routine_migration.convert_selections(raw)
+    elif any("sample" not in raw[pid] for pid in PLAN_IDS):
+        raise ValueError("定时任务缺少选题配置")
+    plans = {pid: routine_migration.convert_code(raw[pid]) for pid in PLAN_IDS}
+    return plans, version == 1 or any(plans[pid] != raw[pid] for pid in PLAN_IDS)
 
 
 def _merge(saved: Mapping[str, dict[str, Any]], available_targets: list | None) -> dict:
     merged: dict[str, dict[str, Any]] = {}
     for pid, spec in PLAN_SPECS.items():
         cfg = default_plan(spec, available_targets)
-        cfg.update(saved.get(pid) or {})
+        cfg.update(saved[pid])
         cfg.update(_validate_plan_payload(spec, cfg, None))
         merged[pid] = cfg
     return merged
 
 
 def _write_plans(root: Path, plans: Mapping[str, dict[str, Any]]) -> None:
-    atomic_write_json(root / PLANS_FILENAME, {"schema_version": 1, "plans": dict(plans)})
+    rows = {
+        pid: {
+            "sample": _initial_sample(plan_spec(pid)),
+            "competitors": default_competitors(),
+            **cfg,
+        }
+        for pid, cfg in plans.items()
+    }
+    _merge(rows, None)
+    atomic_write_json(root / PLANS_FILENAME, {"schema_version": 2, "plans": rows})
 
 
 def load_plans(reports_root: Path, *, available_targets: list | None = None) -> dict:
@@ -177,7 +174,7 @@ def load_plans(reports_root: Path, *, available_targets: list | None = None) -> 
             saved, needs_write = _load_saved_plans(root)
             if needs_write:
                 _write_plans(root, saved)
-                logger.info("Converted %s into %s", LEGACY_SCHEDULE_FILENAME, PLANS_FILENAME)
+                logger.info("Converted routine plans to explicit selections and code sources")
     return _merge(saved, available_targets)
 
 
@@ -234,7 +231,7 @@ def plan_view(plan_id: str, cfg: Mapping[str, Any], *, now_dt: datetime | None =
         "id": plan_id,
         "label": spec.label,
         "weekday_label": spec.weekday_label,
-        "sampling_presets": [dict(item) for item in spec.presets],
+        "question_count": sampling_service.sample_count(cfg["sample"]),
         "next_trigger_at": compute_next_trigger(cfg, spec, now_dt=now_dt),
     }
 
@@ -243,18 +240,27 @@ def list_routine_plans(
     reports_root: Path,
     *,
     available_targets: list[dict[str, Any]] | None = None,
-    recent_sources: list[dict[str, str]] | None = None,
+    kit_source: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Return all routine plans plus shared editor metadata."""
     plans = load_plans(reports_root, available_targets=available_targets)
     return {
         "plans": [plan_view(pid, plans[pid]) for pid in PLAN_IDS],
         "available_targets": available_targets or [],
-        "recent_sources": recent_sources or [],
-        "default_repo_url": DEFAULT_SUT_REPO,
-        "default_ref": DEFAULT_SUT_REF,
+        "kit_source": kit_source or {},
         "host_cron_detected": detect_host_daily_cron(),
     }
+
+
+def _plan_sample(spec: PlanSpec, payload: Mapping[str, Any]) -> dict[str, Any]:
+    if "sampling_preset" in payload:
+        raise ValueError("请直接提交选题配置")
+    sample = sampling_service.validate_sample(
+        payload["sample"] if "sample" in payload else _initial_sample(spec)
+    )
+    if spec.plan_id == PLAN_WEEKLY and sample.get("quotas") != _initial_sample(spec)["quotas"]:
+        raise ValueError("周评必须选择 LoCoMo Refined 全量题集")
+    return sample
 
 
 def _validate_plan_payload(
@@ -269,9 +275,7 @@ def _validate_plan_payload(
     deadline_at = str(payload.get("deadline_at", spec.default_deadline) or "").strip()
     if deadline_at and not TIME_HHMM_RE.fullmatch(deadline_at):
         raise ValueError("deadline_at 必须为空或 HH:MM 格式")
-    preset = str(payload.get("sampling_preset") or spec.presets[0]["id"]).strip()
-    if preset not in spec.preset_ids:
-        raise ValueError(f"{spec.label}不支持采样档位: {preset}")
+    sample = _plan_sample(spec, payload)
     raw_targets = payload.get("targets")
     if not isinstance(raw_targets, list):
         raise ValueError("targets 必须是目标 ID 列表")
@@ -279,27 +283,17 @@ def _validate_plan_payload(
         dict.fromkeys(str(t).strip() for t in raw_targets if isinstance(t, str) and t.strip())
     )
     if enabled and not targets:
-        raise ValueError(f"启用{spec.label}时至少需要选择 1 个评测目标")
+        raise ValueError(f"启用{spec.label}时至少需要选择 1 个运行方案")
     unknown = [t for t in targets if valid_target_ids is not None and t not in valid_target_ids]
     if unknown:
         raise ValueError(f"未知的例行评测目标: {', '.join(unknown)}")
-    sut_mode = str(payload.get("sut_mode") or "branch").strip()
-    if sut_mode not in ("branch", "mr", "default"):
-        raise ValueError("sut_mode 必须为 branch、mr 或 default")
-    if sut_mode == "mr" and not str(payload.get("sut_mr") or "").strip():
-        raise ValueError("PR 模式请填写 PR 号或链接")
     return {
         "enabled": enabled,
         "trigger_at": trigger_at,
         "deadline_at": deadline_at,
         "targets": targets,
-        "sampling_preset": preset,
-        "sut_mode": sut_mode,
-        "sut_repo": str(payload.get("sut_repo") or DEFAULT_SUT_REPO).strip(),
-        "sut_ref": str(payload.get("sut_ref") or DEFAULT_SUT_REF).strip(),
-        "sut_mr": str(payload.get("sut_mr") or "").strip(),
-        "update_kit": bool(payload.get("update_kit", False)),
-        "update_competitors": bool(payload.get("update_competitors", False)),
+        "sample": sample,
+        **validate_code(payload),
     }
 
 
@@ -313,11 +307,15 @@ def save_routine_plan(
     """Validate and atomically save one plan, preserving its trigger history."""
     spec = plan_spec(plan_id)
     valid_ids = {t["id"] for t in available_targets} if available_targets is not None else None
-    validated = _validate_plan_payload(spec, payload, valid_ids)
     root = Path(reports_root)
     with file_lock(root / PLANS_LOCK):
         saved, _ = _load_saved_plans(root)
-        saved[plan_id] = {**saved.get(plan_id, {}), **validated}
+        current = {
+            **default_plan(spec, available_targets),
+            **saved[plan_id],
+        }
+        validated = _validate_plan_payload(spec, {**current, **payload}, valid_ids)
+        saved[plan_id] = {**current, **validated}
         _write_plans(root, saved)
     return plan_view(plan_id, _merge(saved, available_targets)[plan_id])
 
@@ -327,41 +325,24 @@ def manual_run_payload(
     plan_id: str,
     *,
     available_targets: list[dict[str, Any]],
-    overrides: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Validate one-off overrides against the plan without changing its saved settings."""
+    """Read the persisted settings at launch time without changing trigger history."""
     spec = plan_spec(plan_id)
     cfg = load_plans(reports_root, available_targets=available_targets)[plan_id]
-    if overrides:
-        if "suite_config" in overrides:
-            raise ValueError("例行计划不能使用外部套件配置")
-        cfg = {**cfg, **overrides}
-        if "sut_mode" not in overrides:
-            if overrides.get("sut_mr"):
-                cfg["sut_mode"] = "mr"
-            elif overrides.get("sut_ref"):
-                cfg["sut_mode"] = "branch"
     validated = _validate_plan_payload(spec, cfg, {t["id"] for t in available_targets})
-    payload = plan_run_payload(plan_id, validated)
-    if overrides and overrides.get("is_official_main") is False:
-        payload["is_official_main"] = False
-    return payload
+    return plan_run_payload(plan_id, validated)
 
 
 def plan_run_payload(plan_id: str, cfg: Mapping[str, Any]) -> dict[str, Any]:
     """Build the ``start_daily_run`` payload for one plan configuration."""
     spec = plan_spec(plan_id)
     if not cfg.get("targets"):
-        raise ValueError(f"{spec.label}至少需要选择 1 个评测目标")
+        raise ValueError(f"{spec.label}至少需要选择 1 个运行方案")
     payload: dict[str, Any] = {
         "targets": list(cfg.get("targets") or []),
-        "sampling_preset": str(cfg.get("sampling_preset") or spec.presets[0]["id"]),
+        "sample": _plan_sample(spec, cfg),
         "deadline_at": str(cfg.get("deadline_at") or ""),
-        "sut_repo": str(cfg.get("sut_repo") or DEFAULT_SUT_REPO),
-        "sut_ref": str(cfg.get("sut_ref") or DEFAULT_SUT_REF),
-        "sut_mr": str(cfg.get("sut_mr") or "") if cfg.get("sut_mode") == "mr" else "",
-        "update_kit": bool(cfg.get("update_kit", False)),
-        "update_competitors": bool(cfg.get("update_competitors", False)),
+        **validate_code(cfg),
     }
     if spec.is_official_main is not None:
         payload["is_official_main"] = spec.is_official_main
@@ -492,7 +473,6 @@ __all__ = [
     "PLAN_SPECS",
     "PlanSpec",
     "RoutineScheduler",
-    "all_sampling_presets",
     "check_and_run_due_plans",
     "compute_next_trigger",
     "list_routine_plans",

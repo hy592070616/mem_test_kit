@@ -44,9 +44,9 @@ def git_rev_if_present(repo_dir: Path) -> str:
         return ""
 
 
-def setup_mnemotree_tokenizer(env_dir: Path, cache_dir: Path) -> None:
+def setup_mnemotree_tokenizer(adapter_repo: Path, cache_dir: Path) -> None:
     """Populate offline ``tiktoken`` cache from the bundled mnemotree CI fixture if available."""
-    fixture = env_dir / "mnemotree/benchmarks/ci/fixtures/open-model-v1.zip"
+    fixture = adapter_repo / "benchmarks/ci/fixtures/open-model-v1.zip"
     if not fixture.is_file():
         return
     with zipfile.ZipFile(fixture) as archive:
@@ -150,7 +150,6 @@ def _build_mnemotree_app(
     stack: ExitStack,
 ) -> CompetitorAppHandle:
     adapter_repo: Path = context["adapter_repo"]
-    env_dir: Path = context["env_dir"]
     out_dir: Path = context["out_dir"]
     proxy: CachedEmbeddingProxy = context["proxy"]
     service_key: str = context["service_key"]
@@ -159,7 +158,7 @@ def _build_mnemotree_app(
     for candidate in (adapter_repo / "src", adapter_repo):
         if candidate.is_dir():
             site.addsitedir(str(candidate))
-    setup_mnemotree_tokenizer(env_dir, out_dir / "tokenizer")
+    setup_mnemotree_tokenizer(adapter_repo, out_dir / "tokenizer")
     from mnemotree.engine import EvidenceEngine
     from mnemotree.providers.embeddings import OpenAIEmbedder
     from mnemotree.retrieval.packing import TiktokenCounter

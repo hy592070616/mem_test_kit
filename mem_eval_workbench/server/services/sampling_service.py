@@ -1,9 +1,11 @@
-"""Sampling preset catalog, targeted eval sets, and sampling contract materialization."""
+"""Dataset capacities, targeted eval sets, and sampling contract materialization."""
 
 from __future__ import annotations
 
 import json
 import re
+from collections import Counter
+from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -20,15 +22,6 @@ _QID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/#-]{0,160}$")
 _EVAL_SET_ID_RE = re.compile(r"^[a-f0-9]{16,32}$")
 MAX_TARGETED_QUERIES = 500
 
-PRESETS: dict[str, tuple[str, str]] = {
-    "one": ("中文单题 · TimlMemBench", "configs/sampling/multi_dataset_sampling.console-one.yml"),
-    "mini": ("四数据集 · Mini 8", "configs/sampling/sampling.yml"),
-    "daily": ("每日标准集", "configs/sampling/multi_dataset_sampling.daily-422.yml"),
-    "extended": ("每日扩展集", "configs/sampling/multi_dataset_sampling.daily-1152.yml"),
-    "locomo_refined_full": ("LoCoMo Refined 全量", "configs/sampling/locomo-refined-full.yml"),
-    "full": ("完整题库", "configs/sampling/multi_dataset_sampling.daily-1174.yml"),
-}
-
 
 def count_quotas(quotas: dict[str, dict[str, int]]) -> int:
     """Sum total requested questions across all dataset sources and task families."""
@@ -36,17 +29,41 @@ def count_quotas(quotas: dict[str, dict[str, int]]) -> int:
 
 
 @lru_cache(maxsize=8)
-def catalog(kit: Path | None = None) -> dict[str, dict[str, Any]]:
-    """Load preset sampling catalogs with parsed family quotas and total counts."""
+def _selection_data(root: Path, versions: tuple[int, int]) -> tuple[dict, dict]:
+    del versions
+    config = yaml.safe_load((root / "configs/sampling/selection.yml").read_text(encoding="utf-8"))
+    manifest = json.loads(
+        (root / "datasets/daily-v1/daily-v1-manifest.json").read_text(encoding="utf-8")
+    )
+    summaries = manifest["selection"]["source_summaries"]
+    sources = {**config["sampling"]["sources"], **config["additional_sources"]}
+    capacity = {
+        src: summaries[src]["diagnostics"]["actual_query_count_by_family"] for src in sources
+    }
+    native = summaries["locomo_refined"]["diagnostics"]["eligible_query_count_by_family"]
+    initial = {
+        src: dict(req.family_query_quotas) for src, req in parse_sampling_config(config).items()
+    }
+    return config, {
+        "capacity": capacity,
+        "native_locomo": {"locomo_refined": native},
+        "initial": {"view": "dataset", "quotas": initial},
+        "max_targeted": MAX_TARGETED_QUERIES,
+    }
+
+
+def _data(kit: Path | None) -> tuple[dict, dict]:
     root = Path(kit or default_kit_root()).resolve()
-    presets: dict[str, dict[str, Any]] = {}
-    for name, (label, rel_file) in PRESETS.items():
-        doc = yaml.safe_load((root / rel_file).read_text(encoding="utf-8"))
-        quotas = {
-            src: dict(req.family_query_quotas) for src, req in parse_sampling_config(doc).items()
-        }
-        presets[name] = {"label": label, "quotas": quotas, "count": count_quotas(quotas)}
-    return presets
+    versions = (
+        (root / "configs/sampling/selection.yml").stat().st_mtime_ns,
+        (root / "datasets/daily-v1/daily-v1-manifest.json").stat().st_mtime_ns,
+    )
+    return _selection_data(root, versions)
+
+
+def catalog(kit: Path | None = None) -> dict[str, Any]:
+    """Return the actual question capacities and the suite's explicit selection."""
+    return deepcopy(_data(kit)[1])
 
 
 def validate_query_ids(raw_ids: Any) -> list[str]:
@@ -79,35 +96,74 @@ def _validate_targeted_sample(sample: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def validate_sample(sample: Any, *, kit: Path | None = None) -> str | dict[str, Any]:
-    """Validate preset string, targeted query list, or custom quota selection."""
-    if isinstance(sample, str) and sample in PRESETS:
-        return sample
+def _uses_original_locomo(row: dict[str, int], data: dict) -> bool:
+    """An original-bank selection contains every question in each selected family."""
+    native = data["native_locomo"]["locomo_refined"]
+    return bool(row) and all(native.get(family) == count for family, count in row.items())
+
+
+def _validate_quotas(quotas: dict, data: dict) -> None:
+    capacity = data["capacity"]
+    for src, row in quotas.items():
+        if src not in capacity or not isinstance(row, dict) or not row:
+            raise ValueError("样本来源无效或未选择题目")
+        limits = capacity[src]
+        if src == "locomo_refined" and _uses_original_locomo(row, data):
+            limits = data["native_locomo"][src]
+        for family, count in row.items():
+            max_cap = limits.get(family, 0)
+            is_int = isinstance(count, int) and not isinstance(count, bool)
+            if not is_int or not 1 <= count <= max_cap:
+                raise ValueError(f"无效的测试维度或题数 {src}/{family}")
+
+
+def validate_sample(sample: Any, *, kit: Path | None = None) -> dict[str, Any]:
+    """Validate an explicit set of grouped counts or question IDs."""
     if isinstance(sample, dict) and sample.get("kind") == "targeted":
+        if set(sample) - {"kind", "query_ids", "label", "source_run"}:
+            raise ValueError("定向题单不能同时设置分组配额")
         return _validate_targeted_sample(sample)
-    valid_shape = isinstance(sample, dict) and set(sample) == {"view", "quotas"}
+    valid_shape = isinstance(sample, dict) and set(sample) - {"pinned", "source_keys"} == {
+        "view",
+        "quotas",
+    }
     if not valid_shape or sample["view"] not in ("dataset", "dimension"):
         raise ValueError("请选择有效的数据集或测试维度")
     quotas = sample["quotas"]
     if not isinstance(quotas, dict) or not quotas:
         raise ValueError("请至少选择一组评测样本")
-    capacity = catalog(kit)["full"]["quotas"]
-    for src, row in quotas.items():
-        if src not in capacity or not isinstance(row, dict) or not row:
-            raise ValueError("样本来源无效或未选择题目")
-        for family, count in row.items():
-            max_cap = capacity[src].get(family, 0)
-            is_int = isinstance(count, int) and not isinstance(count, bool)
-            if not is_int or not 1 <= count <= max_cap:
-                raise ValueError(f"无效的测试维度或题数 {src}/{family}")
-    return {"view": sample["view"], "quotas": quotas}
+    data = _data(kit)[1]
+    _validate_quotas(quotas, data)
+    if "source_keys" in sample:
+        keys = sample["source_keys"]
+        if not isinstance(keys, dict) or any(
+            src not in quotas or not isinstance(key, str) or not _QID_RE.fullmatch(key)
+            for src, key in keys.items()
+        ):
+            raise ValueError("题集抽样键无效")
+    if "pinned" in sample:
+        _validate_pinned(sample["pinned"], quotas, kit or default_kit_root())
+    return sample
 
 
-def sample_count(sample: str | dict[str, Any], *, kit: Path | None = None) -> int:
-    """Return total planned question count for ``sample``."""
-    if isinstance(sample, str):
-        return int(catalog(kit)[sample]["count"])
-    if isinstance(sample, dict) and sample.get("kind") == "targeted":
+def _validate_pinned(pinned: Any, quotas: dict, kit: Path) -> None:
+    if not isinstance(pinned, dict) or not pinned:
+        raise ValueError("请提供固定题号")
+    index = _targeted_question_index(kit, None) or {}
+    for src, ids in pinned.items():
+        if src not in quotas or validate_query_ids(ids) != ids:
+            raise ValueError("固定题号无效")
+        rows = [index.get(qid, {}) for qid in ids]
+        if (
+            any(row.get("source_id") != src for row in rows)
+            or Counter(row["canonical_family"] for row in rows) != quotas[src]
+        ):
+            raise ValueError("固定题号与所选题集不符")
+
+
+def sample_count(sample: dict[str, Any]) -> int:
+    """Return the number of selected questions per run."""
+    if sample.get("kind") == "targeted":
         return len(sample["query_ids"])
     return count_quotas(sample["quotas"])
 
@@ -158,37 +214,48 @@ def sampling_contract(
     sample: Any,
     *,
     bench: Path | None = None,
-) -> tuple[Path | None, dict[str, Any] | None]:
-    """Return either an existing preset path or a synthesized sampling document."""
+) -> dict[str, Any]:
+    """Materialize exactly the submitted rows. Never substitute a named sampling file."""
     validated = validate_sample(sample, kit=kit)
-    if isinstance(validated, str):
-        return Path(kit) / PRESETS[validated][1], None
-    full = yaml.safe_load((Path(kit) / PRESETS["full"][1]).read_text(encoding="utf-8"))["sampling"]
+    config, data = _data(kit)
+    base = config["sampling"]
+    available = {**base["sources"], **config["additional_sources"]}
     if validated.get("kind") == "targeted":
-        return None, _build_targeted_contract(Path(kit), bench, full, validated["query_ids"])
+        entries = {
+            src: {**entry, "family_query_quotas": data["capacity"][src]}
+            for src, entry in available.items()
+        }
+        return _build_targeted_contract(kit, bench, {"sources": entries}, validated["query_ids"])
     quotas = validated["quotas"]
-    preset = next((key for key, val in catalog(kit).items() if quotas == val["quotas"]), None)
-    if preset is not None:
-        return Path(kit) / PRESETS[preset][1], None
+    source_keys = validated.get("source_keys", {})
     sources: dict[str, Any] = {}
-    for src, entry in full["sources"].items():
+    for src, entry in available.items():
         if src not in quotas:
             continue
-        ordered = {k: quotas[src][k] for k in entry["family_query_quotas"] if k in quotas[src]}
-        source_entry = dict(entry)
-        pool = {
-            "selection_key": source_entry.pop("selection_key", f"{full['selection_key']}:{src}"),
-            "family_query_quotas": entry["family_query_quotas"],
-        }
-        sources[src] = {
-            **source_entry,
-            "family_query_quotas": ordered,
-            "options": {**entry["options"], "selection_pool": pool},
-        }
+        source = {**entry, "family_query_quotas": quotas[src]}
+        original = src == "locomo_refined" and _uses_original_locomo(quotas[src], data)
+        if original:
+            source.pop("selection_key", None)
+        elif src in source_keys:
+            source["selection_key"] = source_keys[src]
+        if src in validated.get("pinned", {}):
+            source["options"] = {**entry["options"], "targeted_query_ids": validated["pinned"][src]}
+        elif not original and src not in source_keys and quotas[src] != data["capacity"][src]:
+            pool = {
+                "selection_key": source.pop("selection_key", f"{base['selection_key']}:{src}"),
+                "family_query_quotas": data["capacity"][src],
+            }
+            source["options"] = {**source["options"], "selection_pool": pool}
+        sources[src] = source
     digest = canonical_sha256(sources)
-    return None, {
-        "sampling": {"selection_key": f"console-subset-{digest[:20]}", "sources": sources}
-    }
+    # Stable sampling identities preserve comparability with existing reports.
+    if quotas == data["native_locomo"]:
+        key = "weekly-locomo-refined-full-v1"
+    elif sources == base["sources"]:
+        key = base["selection_key"]
+    else:
+        key = f"selection-{digest[:20]}"
+    return {"sampling": {"selection_key": key, "sources": sources}}
 
 
 def _build_targeted_contract(

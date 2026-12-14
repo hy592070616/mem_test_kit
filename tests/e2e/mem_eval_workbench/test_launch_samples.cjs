@@ -42,18 +42,18 @@ test("launch shares one selection across dataset and dimension views", async (t)
     requests.push(route.request().postDataJSON());
     return route.fulfill({status: 400, json: {error: "测试已拦截启动请求"}});
   });
-  await page.goto(base + "/#/launch?sample=one");
+  await page.goto(base + "/#/launch");
   const panel = page.locator("section").filter({has: page.getByRole("heading", {name: /评测题集/})});
   const submit = page.locator("#launch-submit");
-  const {samples} = await (await page.request.get(base + "/api/defaults")).json();
-  const capacity = samples.full.quotas;
+  const {sampling} = await (await page.request.get(base + "/api/defaults")).json();
+  const {capacity} = sampling;
   async function capture() {
     await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === "/api/launch"), submit.click()]);
     await page.getByText("测试已拦截启动请求", {exact: true}).waitFor();
     return requests.at(-1).sample;
   }
   await panel.getByRole("button", {name: "按数据集", exact: true}).waitFor();
-  assert.equal(await capture(), "one");
+  assert.deepEqual(await capture(), sampling.initial);
   await panel.getByRole("button", {name: "清空", exact: true}).click();
   assert.equal(await submit.isDisabled(), true);
   const source = Object.keys(capacity)[0];
@@ -101,10 +101,9 @@ test("launch shares one selection across dataset and dimension views", async (t)
   await panel.getByRole("button", {name: "按测试维度", exact: true}).click();
   assert.deepEqual(await capture(), {view: "dimension", quotas});
   await panel.getByRole("button", {name: "全选", exact: true}).click();
-  assert.equal(await capture(), "full");
+  assert.deepEqual(await capture(), {view: "dimension", quotas: capacity});
   await page.setViewportSize({width: 390, height: 844});
-  await panel.locator('[data-preset="mini"]').click();
-  assert.equal(await capture(), "mini");
+  assert.equal(await panel.locator("[data-preset]").count(), 0);
   assert.equal(await panel.locator(".sample-toolbar").evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
   await page.goto(base + "/#/launch?query_ids=from-report-a,from-report-b");
   await panel.getByRole("button", {name: "定向题单", exact: true, pressed: true}).waitFor();

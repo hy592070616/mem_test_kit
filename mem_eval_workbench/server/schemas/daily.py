@@ -17,7 +17,7 @@ class DailyRunStartRequest(BaseModel):
 
     routine_plan: str = ""
     targets: list[str] | None = None
-    sampling_preset: str | None = None
+    sample: dict[str, object] | None = None
     deadline_at: str | None = None
     sut_mode: str | None = None
     sut_repo: str | None = None
@@ -44,13 +44,10 @@ class RoutinePlanSaveRequest(BaseModel):
     trigger_at: str = "00:00"
     deadline_at: str = ""
     targets: list[str] = Field(default_factory=list)
-    sampling_preset: str = ""
-    sut_mode: str = "branch"
+    sample: dict[str, object] | None = None
     sut_repo: str = ""
     sut_ref: str = ""
-    sut_mr: str = ""
-    update_kit: bool = False
-    update_competitors: bool = False
+    competitors: dict[str, dict[str, str]] | None = None
 
 
 class ResolveRefRequest(BaseModel):

@@ -118,8 +118,8 @@ export function sourceTag(t) {
 export function sourceLabel(t) {
   const r = routineInfo(t);
   if (r.plan === "weekly_locomo") return r.trigger === "schedule" ? "周六 LoCoMo 全量评测" : "控制台按周评计划手动触发";
-  if (r.plan === "daily") return r.trigger === "schedule" ? "每日定时自动触发" : "控制台按日评计划手动触发";
-  if (isScheduledTask(t)) return "每日定时自动触发";
+  if (r.plan === "daily") return r.trigger === "schedule" ? "工作日定时触发" : "控制台按日评计划手动触发";
+  if (isScheduledTask(t)) return "工作日定时触发";
   if (t.trigger_source === "profile_suite") {
     return t.daily_is_sweep ? "控制台发起参数扫描" : "控制台发起对比实验";
   }
@@ -194,16 +194,10 @@ export function formatSutSourceSummary(src) {
 export const fmtBatchTime = (v) =>
   String(v || "").replace(/^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})$/, "$1 $2:$3:$4");
 
-export function batchPresetLabel(b, detailed = false) {
-  if (b.is_smoke || b.sampling_preset === "smoke_8") {
-    return detailed ? "8 题快速冒烟" : "8 题冒烟";
-  }
-  if (b.sampling_preset === "locomo_refined_full") return "LoCoMo Refined 全量（1,382 题）";
-  if (b.sampling_preset === "targeted") return "定向复测";
-  if (b.sampling_preset === "custom") return "自选样本";
-  const count = /^daily_(\d+)$/.exec(b.sampling_preset || "")?.[1];
-  const label = detailed && b.is_formal_daily ? "正式日评" : "正式集";
-  return count ? `${count} 题${label}` : label;
+export function batchSampleLabel(b) {
+  const count = b.question_count;
+  if (!count) return b.targeted ? "定向题单" : "题量未知";
+  return `${b.targeted ? "定向题单 " : ""}${count.toLocaleString("zh-CN")} 题`;
 }
 
 export function fmtShortBatchDate(batchId) {
@@ -262,15 +256,15 @@ export function batchKindInfo(b) {
         : `${tagLabel} · ${fullTime}`
       : `${src.repo_label || "手动例行"}${src.ref ? ` @ ${src.ref}` : ""} · ${fullTime}`;
   const subtitle = isRoutine
-    ? b.is_official_main === false ? "每日例行（自定义代码来源 / 采样）" : "官方 mem2.0 正式每日例行"
+    ? b.is_official_main === false ? "工作日日评" : "官方 mem2.0 工作日日评"
     : isSweep
       ? "1D 参数扫描批次"
       : isProfileSuite
         ? "多方案对比实验批次"
-        : "手动例行 / 冒烟运行";
+        : "手动评测";
   const triggerText =
     routine.plan === "daily"
-      ? routine.trigger === "schedule" ? "每日定时自动触发" : "控制台按日评计划手动触发"
+      ? routine.trigger === "schedule" ? "工作日定时触发" : "控制台按日评计划手动触发"
       : isSweep
         ? "控制台发起参数扫描"
         : isProfileSuite

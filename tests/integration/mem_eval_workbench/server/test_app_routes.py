@@ -187,7 +187,7 @@ def test_defaults_ops_eval_sets_and_profiles_api(tmp_path: Path) -> None:
     assert defs.status_code == 200
     defs_doc = defs.json()
     assert "113.46" not in defs_doc["config"]["endpoint"]
-    assert "samples" in defs_doc
+    assert "sampling" in defs_doc
     assert "sdk_profile" in defs_doc
 
     # Ops: sut-schema, maintenance prune, alerts policy, cache defaults/usage

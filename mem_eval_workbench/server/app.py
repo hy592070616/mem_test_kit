@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 import mimetypes
 import re
 from collections.abc import AsyncIterator
@@ -41,8 +40,6 @@ from mem_eval_workbench.server.services import (
     task_service,
 )
 
-logger = logging.getLogger(__name__)
-
 _STATIC_MIME_MAP: dict[str, str] = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -75,19 +72,14 @@ class _FrontendAssetSnapshot:
     files: dict[str, tuple[bytes, str, str]]
 
 
-def _workbench_version(kit_root: Path) -> str:
-    """Render the running kit's Git revision once, independently of the SUT checkout."""
-    try:
-        commit = environment_service.checkout_revision(kit_root)
-    except OSError as exc:
-        logger.warning("无法读取工作台版本：%s", exc)
-        return ""
-    if not commit or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+def _workbench_version(commit: str) -> str:
+    """The header and the routine editor use the same immutable startup revision."""
+    if not commit:
         return ""
     return f'<code class="workbench-version" title="工作台版本 {commit}">{commit[:8]}</code>'
 
 
-def _build_frontend_snapshot(frontend_dir: Path, kit_root: Path) -> _FrontendAssetSnapshot:
+def _build_frontend_snapshot(frontend_dir: Path, commit: str) -> _FrontendAssetSnapshot:
     root = frontend_dir.resolve()
     version_hash = hashlib.sha256()
     files: dict[str, tuple[bytes, str, str]] = {}
@@ -110,7 +102,7 @@ def _build_frontend_snapshot(frontend_dir: Path, kit_root: Path) -> _FrontendAss
     raw_index = files.get("index.html", (b"", "", ""))[0]
     if raw_index:
         html = raw_index.decode("utf-8").replace(
-            "<!-- workbench-version -->", _workbench_version(kit_root)
+            "<!-- workbench-version -->", _workbench_version(commit)
         )
         stamped = _ASSET_HREF_RE.sub(
             rf"\1/static/v/{version}/\2\3",
@@ -232,6 +224,7 @@ def _build_workbench_state(config: WorkbenchConfig) -> WorkbenchState:
         root=root,
         daily_reports=config.resolved_daily_reports(),
         kit_root=config.resolved_kit_root(),
+        kit_source=environment_service.kit_source(config.resolved_kit_root()),
         frontend_dir=config.resolved_frontend_dir(),
         revision=revision,
         tags=tags,
@@ -256,6 +249,7 @@ def create_app(config: WorkbenchConfig) -> FastAPI:
                     daily_trigger_service.DailyRunLaunchContext(
                         bench=state.bench,
                         kit=state.kit_root,
+                        kit_source=state.kit_source,
                         sut=state.sut,
                         triggered_by="scheduler",
                         routine_plan=plan_id,
@@ -289,5 +283,7 @@ def create_app(config: WorkbenchConfig) -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(daily.router)
     app.include_router(routines.router)
-    _register_frontend_routes(app, _build_frontend_snapshot(state.frontend_dir, state.kit_root))
+    _register_frontend_routes(
+        app, _build_frontend_snapshot(state.frontend_dir, state.kit_source["commit"])
+    )
     return app

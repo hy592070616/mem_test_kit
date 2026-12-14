@@ -78,7 +78,7 @@ def default_task_config() -> dict[str, Any]:
         "backend_mode": "external",
         "sut_source": empty_sut_source(),
         "name": "Agent Memory 单题验证",
-        "sample": "one",
+        "sample": {"view": "dataset", "quotas": {"timlmembench_zh": {"forget_compliance": 1}}},
         "endpoint": default_llm_endpoint(),
         "model": DEFAULT_LLM_MODEL,
         "max_tokens": 4096,
@@ -156,7 +156,7 @@ def defaults(
         **deployment,
         "config": subjects["agent_memory"]["config"],
         "default_workers": default_workers(),
-        "samples": sampling.catalog(kit),
+        "sampling": sampling.catalog(kit),
         "subjects": subjects,
         "memory_engines": mo.ENGINES,
         "memory_tree": mo.TREE,
@@ -251,7 +251,7 @@ def config_from_json(
             merged.get("max_tokens", 4096), "max_tokens", 1, 262144
         ),
         "cutoff": _validate_positive_int(merged.get("cutoff", 10), "cutoff", 1, 200),
-        "sample": sampling.validate_sample(merged.get("sample", "one"), kit=kit),
+        "sample": sampling.validate_sample(merged.get("sample"), kit=kit),
         "cache": store.validate_cache(merged.get("cache", store.HISTORICAL_CACHE)),
         "cache_scope": store.validate_cache_scope(merged.get("cache_scope", "shared_ro")),
         "environment": environments.validate_environment(

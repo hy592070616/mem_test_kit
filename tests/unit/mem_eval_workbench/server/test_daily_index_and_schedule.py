@@ -10,8 +10,16 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from mem_eval.benchmark.registry import parse_sampling_config
+from mem_eval.benchmark.sources.daily_v1_catalog import DailyV1CatalogSource
+from mem_eval_workbench.server.config import default_kit_root
 from mem_eval_workbench.server.errors import ConflictError
-from mem_eval_workbench.server.services import daily_index, daily_live, routine_plans
+from mem_eval_workbench.server.services import (
+    daily_index,
+    daily_live,
+    routine_plans,
+    sampling_service,
+)
 
 
 def _write_report(run_dir: Path, overrides: dict | None = None) -> None:
@@ -253,7 +261,7 @@ def test_routine_plans_crud_next_trigger_and_once_per_day_tick(tmp_path: Path) -
             "trigger_at": "02:30",
             "deadline_at": "08:00",
             "targets": ["agent_memory__baseline_top50"],
-            "sampling_preset": "daily_422",
+            "sample": {"view": "dataset", "quotas": {"timlmembench_zh": {"forget_compliance": 1}}},
             "sut_mode": "branch",
         },
         available_targets=targets,
@@ -282,6 +290,8 @@ def test_routine_plans_crud_next_trigger_and_once_per_day_tick(tmp_path: Path) -
     assert tick(within_grace) == {"daily": {"batch_id": "2026-04-09"}}
     assert not tick(within_grace)
     assert len(fired) == 1
+    assert fired[0] == routine_plans.manual_run_payload(reports, "daily", available_targets=targets)
+    assert fired[0]["sample"] == saved["sample"]
     routine_plans.sync_routine_targets(
         reports,
         added_target_id="agent_memory__extra",
@@ -464,7 +474,7 @@ def test_migrate_shared_schedule_and_preserve_independent_histories(tmp_path: Pa
     assert not tick(saturday.replace(day=13))
     assert calls[0][1]["deadline_at"] == "08:00"
     weekly = calls[1][1]
-    assert weekly["sampling_preset"] == "locomo_refined_full"
+    assert sum(weekly["sample"]["quotas"]["locomo_refined"].values()) == 1382
     assert weekly["targets"] == ["baseline"]
     assert weekly["is_official_main"] is False
     assert weekly["deadline_at"] == ""
@@ -599,12 +609,101 @@ def test_summaries_share_one_parse_and_drop_all_question_arrays(tmp_path: Path) 
         read.assert_called_once()
 
 
+@pytest.mark.parametrize("size", [8, 422, 862, 1152])
+def test_saved_schedule_migration_freezes_selection_and_preserves_history(
+    tmp_path: Path, size: int
+) -> None:
+    path = tmp_path / routine_plans.PLANS_FILENAME
+    daily = {
+        "sampling_preset": "smoke_8" if size == 8 else f"daily_{size}",
+        "targets": ["a"],
+        "last_triggered_date": "2026-12-14",
+    }
+    weekly = {"sampling_preset": "locomo_refined_full", "last_batch_id": "week"}
+    legacy = {"schema_version": 1, "plans": {"daily": daily, "weekly_locomo": weekly}}
+    path.write_text(json.dumps(legacy))
+    plans = routine_plans.load_plans(tmp_path)
+    stored = path.read_text()
+    assert "sampling_preset" not in stored
+    assert json.loads(stored)["schema_version"] == 2
+    assert routine_plans.load_plans(tmp_path) == plans
+    assert path.read_text() == stored
+    assert plans["daily"]["last_triggered_date"] == "2026-12-14"
+    assert plans["weekly_locomo"]["last_batch_id"] == "week"
+    assert sampling_service.sample_count(plans["weekly_locomo"]["sample"]) == 1382
+    sample = plans["daily"]["sample"]
+    kit = default_kit_root()
+    config = sampling_service.sampling_contract(kit, sample)
+    requests = parse_sampling_config(config)
+    assert sum(sum(r.family_query_quotas.values()) for r in requests.values()) == size
+    if size == 8:
+        assert requests["beam"].selection_key == "local-mini8-v1:beam"
+    if size in (422, 862):
+        assert requests["locomo_refined"].selection_key == "daily-v1-422:locomo_refined"
+        source = DailyV1CatalogSource(
+            source_id="perltqa_zh", catalog_root=kit / "datasets/daily-v1"
+        )
+        selected = source.materialize(requests["perltqa_zh"])
+        assert {q.query_id for q in selected.queries} == set(sample["pinned"]["perltqa_zh"])
+        assert len(selected.queries) == 10
+    assert (
+        routine_plans.save_routine_plan(tmp_path, "daily", {"trigger_at": "01:00"})["sample"]
+        == sample
+    )
+
+
+def test_unknown_selection_never_falls_back_or_overwrites_a_plan(tmp_path: Path) -> None:
+    path = tmp_path / routine_plans.PLANS_FILENAME
+    plans = {"daily": {"sampling_preset": "unknown"}, "weekly_locomo": {}}
+    path.write_text(json.dumps({"schema_version": 1, "plans": plans}))
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="无法转换"):
+        routine_plans.load_plans(tmp_path)
+    assert path.read_bytes() == original
+
+
+def test_manual_and_scheduled_runs_use_the_last_successful_save(tmp_path: Path) -> None:
+    targets = [{"id": "a", "enabled": True}, {"id": "b", "enabled": True}]
+    old = {
+        "targets": ["a"],
+        "enabled": True,
+        "sut_ref": "saved",
+        "sample": sampling_service.catalog()["initial"],
+    }
+    routine_plans.save_routine_plan(tmp_path, "daily", old)
+    draft = {
+        "targets": ["b"],
+        "sut_ref": "draft",
+        "sample": {"kind": "targeted", "query_ids": ["q1", "q2"]},
+    }
+    with pytest.raises(ValueError):
+        routine_plans.save_routine_plan(tmp_path, "daily", {**draft, "sample": {}})
+    manual = routine_plans.manual_run_payload(tmp_path, "daily", available_targets=targets)
+    assert manual["targets"] == ["a"] and manual["sut_ref"] == "saved"
+    assert manual["sample"] == old["sample"]
+    fired = []
+    now = datetime(2026, 12, 14, 0, 1, tzinfo=ZoneInfo("Asia/Shanghai"))
+
+    def tick(at):
+        routine_plans.check_and_run_due_plans(
+            tmp_path, trigger_fn=lambda _, payload: fired.append(payload) or {}, now_dt=at
+        )
+
+    tick(now)
+    assert fired == [manual]
+    routine_plans.save_routine_plan(tmp_path, "daily", draft)
+    updated = routine_plans.manual_run_payload(tmp_path, "daily", available_targets=targets)
+    assert all(updated[k] == v for k, v in draft.items())
+    tick(now.replace(day=15))
+    assert fired == [manual, updated]
+
+
 def test_routine_plan_safe_defaults() -> None:
     daily_default = routine_plans.default_plan(routine_plans.plan_spec("daily"))
     weekly_default = routine_plans.default_plan(routine_plans.plan_spec("weekly_locomo"))
-    assert daily_default["update_kit"] is False
-    assert daily_default["update_competitors"] is False
-    assert weekly_default["update_kit"] is False
-    assert weekly_default["update_competitors"] is False
+    for cfg in (daily_default, weekly_default):
+        assert not cfg["enabled"]
+        assert "update_kit" not in cfg and "update_competitors" not in cfg
+        assert all(source["commit"] for source in cfg["competitors"].values())
     assert daily_default["deadline_at"] == "08:00"
     assert weekly_default["deadline_at"] == ""

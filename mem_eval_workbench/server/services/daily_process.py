@@ -8,6 +8,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
+
+from mem_eval.common.atomic_io import atomic_write_json, atomic_write_text
+
 if TYPE_CHECKING:
     from mem_eval_workbench.server.services.daily_trigger_service import DailyRunLaunchContext
 
@@ -18,9 +22,7 @@ from mem_eval_workbench.daily.runtime_config import (
     load_bench_local_env,
     merge_local_env_defaults,
 )
-from mem_eval_workbench.server.services import (
-    ops_service,
-)
+from mem_eval_workbench.server.services import ops_service, sampling_service
 from mem_eval_workbench.server.services.profile_store import load_local_env_values
 
 
@@ -68,23 +70,32 @@ def build_daily_cli_cmd(
     suite_cfg = context.suite_config or payload.get("suite_config")
     if suite_cfg:
         cmd.extend(["--suite-config", str(Path(suite_cfg).resolve())])
+    elif payload.get("sample") is not None:
+        doc = sampling_service.sampling_contract(
+            context.kit, payload["sample"], bench=context.bench
+        )
+        path = root / batch_id / ".console-suite" / "sampling.yml"
+        atomic_write_text(path, yaml.safe_dump(doc, allow_unicode=True, sort_keys=False))
+        cmd.extend(["--sampling-config", str(path)])
     targets = payload.get("targets") or []
     if targets:
         cmd.extend(["--targets", ",".join(str(t) for t in targets)])
     deadline_at = str(payload.get("deadline_at") or context.deadline_at or "").strip()
     if deadline_at:
         cmd.extend(["--deadline-at", deadline_at])
-    preset = str(payload.get("sampling_preset") or "").strip()
-    if preset and preset not in {"from_config", "custom", "targeted"} and not suite_cfg:
-        cmd.extend(["--sampling-preset", preset])
-    if repo_url:
-        cmd.extend(["--sut-repo", repo_url])
-    if sut_mr:
-        cmd.extend(["--sut-mr", sut_mr])
-    elif ref:
-        cmd.extend(["--sut-ref", ref])
-    if payload.get("update_kit") is False or context.trigger_source == SOURCE_PROFILE_SUITE:
-        cmd.append("--no-auto-update")
+    if context.routine_plan:
+        code_path = root / batch_id / ".console-suite" / "code.json"
+        atomic_write_json(code_path, payload["routine_code"])
+        cmd.extend(["--routine-code", str(code_path)])
+    else:
+        if repo_url:
+            cmd.extend(["--sut-repo", repo_url])
+        if sut_mr:
+            cmd.extend(["--sut-mr", sut_mr])
+        elif ref:
+            cmd.extend(["--sut-ref", ref])
+        if payload.get("update_kit") is False or context.trigger_source == SOURCE_PROFILE_SUITE:
+            cmd.append("--no-auto-update")
     if context.allow_local_sut:
         cmd.append("--allow-local-sut")
     return cmd

@@ -137,14 +137,23 @@ def test_daily_cli_run_env_defaults_flags_and_packaging_checks(tmp_path: Path, m
 
     with patch("mem_eval_workbench.daily.runner.run_daily_suite", side_effect=fake_run_suite):
         rc = daily_cli.main(
-            ["run", "--sampling-preset", "smoke_8", "--deadline-at", "07:00", "--no-auto-update"]
+            [
+                "run",
+                "--sampling-config",
+                "configs/sampling/multi_dataset_sampling.example.yml",
+                "--deadline-at",
+                "07:00",
+                "--no-auto-update",
+            ]
         )
     assert rc == 0
     assert observed_env["DAILY_BENCH_ROOT"] == str(bench.resolve())
     assert observed_env["MINI8_SUT"] == str((bench / "env" / "sut").resolve())
     assert observed_env["MINI8_DATA"] == str((bench / "datasets").resolve())
     assert observed_env["MINI8_CACHE_DIR"] == str((bench / "cache").resolve())
-    assert observed_env["MINI8_SAMPLING_CONFIG"].endswith("configs/sampling/sampling.yml")
+    assert observed_env["MINI8_SAMPLING_CONFIG"].endswith(
+        "configs/sampling/multi_dataset_sampling.example.yml"
+    )
     assert observed_env["DAILY_AUTO_UPDATE"] == "false"
 
     # Verify R5 pyproject package-data & systemd unit flags
@@ -183,30 +192,34 @@ def test_daily_cli_run_scopes_env_overrides_across_consecutive_calls(
         return 0, {}
 
     with patch("mem_eval_workbench.daily.runner.run_daily_suite", side_effect=fake_run_suite):
-        rc1 = daily_cli.main(["run", "--sampling-preset", "mini", "--no-auto-update"])
+        rc1 = daily_cli.main(
+            [
+                "run",
+                "--sampling-config",
+                "configs/sampling/multi_dataset_sampling.example.yml",
+                "--no-auto-update",
+            ]
+        )
         assert rc1 == 0
         # First call must NOT leak overrides into process-level os.environ.
         assert "MINI8_SAMPLING_CONFIG" not in os.environ
         assert "DAILY_AUTO_UPDATE" not in os.environ
 
-        # Second call with from_config must use suite YAML default, not call #1's mini preset.
-        rc2 = daily_cli.main(["run", "--sampling-preset", "from_config"])
+        rc2 = daily_cli.main(["run"])
         assert rc2 == 0
         assert "MINI8_SAMPLING_CONFIG" not in os.environ
 
-        # Even if caller pre-set MINI8_SAMPLING_CONFIG, from_config clears it for that call
-        # and restores the original env value afterwards.
+        # Without a CLI override, the caller can supply a sampling file via the environment.
         monkeypatch.setenv("MINI8_SAMPLING_CONFIG", "/tmp/outer-override.yml")
-        rc3 = daily_cli.main(["run", "--sampling-preset", "from_config"])
+        rc3 = daily_cli.main(["run"])
         assert rc3 == 0
         assert os.environ["MINI8_SAMPLING_CONFIG"] == "/tmp/outer-override.yml"
 
-    assert seen_sampling_paths[0].endswith("configs/sampling/sampling.yml")
-    assert seen_env_sampling[0].endswith("configs/sampling/sampling.yml")
-    assert not seen_sampling_paths[1].endswith("configs/sampling/sampling.yml")
+    assert seen_sampling_paths[0].endswith("configs/sampling/multi_dataset_sampling.example.yml")
+    assert seen_env_sampling[0].endswith("configs/sampling/multi_dataset_sampling.example.yml")
+    assert seen_sampling_paths[1].endswith("configs/sampling/selection.yml")
     assert seen_env_sampling[1] == ""
-    assert not seen_sampling_paths[2].endswith("configs/sampling/sampling.yml")
-    assert seen_env_sampling[2] == ""
+    assert seen_sampling_paths[2] == seen_env_sampling[2] == "/tmp/outer-override.yml"
 
 
 def test_daily_cli_run_loads_bench_local_env_defaults_without_leaking(
@@ -244,7 +257,15 @@ def test_daily_cli_run_loads_bench_local_env_defaults_without_leaking(
         return 0, {}
 
     with patch("mem_eval_workbench.daily.runner.run_daily_suite", side_effect=fake_run_suite):
-        rc = daily_cli.main(["run", "--bench", str(bench), "--sampling-preset", "smoke_8"])
+        rc = daily_cli.main(
+            [
+                "run",
+                "--bench",
+                str(bench),
+                "--sampling-config",
+                "configs/sampling/multi_dataset_sampling.example.yml",
+            ]
+        )
 
     assert rc == 0
     assert observed["MINI8_BACKEND_MODE"] == "ephemeral-docker"

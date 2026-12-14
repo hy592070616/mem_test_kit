@@ -28,6 +28,8 @@ from mem_eval_workbench.daily.runtime_config import (
 def test_load_daily_runtime_config_precedence_and_env_overlay(tmp_path: Path) -> None:
     bench = tmp_path / "bench"
     kit = tmp_path / "kit"
+    selection = tmp_path / "choices.yml"
+    selection.write_text("{}", encoding="utf-8")
     env = {
         "DAILY_BENCH_ROOT": str(bench),
         "MINI8_KIT": str(kit),
@@ -35,7 +37,7 @@ def test_load_daily_runtime_config_precedence_and_env_overlay(tmp_path: Path) ->
     }
     cfg = load_daily_runtime_config(
         DailyRuntimeOverrides(
-            sampling_preset="smoke_8",
+            sampling_config=selection,
             deadline_at="07:30",
             no_auto_update=True,
         ),
@@ -46,8 +48,7 @@ def test_load_daily_runtime_config_precedence_and_env_overlay(tmp_path: Path) ->
     assert cfg.reports_root == (bench / "reports").resolve()
     assert cfg.sut_root == (bench / "env" / "sut").resolve()
     assert cfg.data_dir == (tmp_path / "custom-data").resolve()
-    assert cfg.sampling_config == (kit / "configs" / "sampling" / "sampling.yml").resolve()
-    assert cfg.clear_sampling_override is False
+    assert cfg.sampling_config == selection.resolve()
     assert cfg.deadline_at == "07:30"
     assert cfg.auto_update is False
 
@@ -57,7 +58,7 @@ def test_load_daily_runtime_config_precedence_and_env_overlay(tmp_path: Path) ->
     assert updates["MINI8_WORK"] == str((bench / "env").resolve())
     assert updates["MINI8_CACHE_DIR"] == str((bench / "cache").resolve())
     assert updates["DAILY_AUTO_UPDATE"] == "false"
-    assert updates["MINI8_SAMPLING_CONFIG"].endswith("configs/sampling/sampling.yml")
+    assert updates["MINI8_SAMPLING_CONFIG"] == str(selection.resolve())
     assert unset == ()
 
 
@@ -91,9 +92,9 @@ def test_load_daily_runtime_config_validates_inputs(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="DAILY_BENCH_ROOT"):
         load_daily_runtime_config(env={})
 
-    with pytest.raises(ConfigError, match="不支持的采样档位"):
+    with pytest.raises(ConfigError, match="选题配置文件不存在"):
         load_daily_runtime_config(
-            DailyRuntimeOverrides(bench=tmp_path, sampling_preset="unknown_preset"),
+            DailyRuntimeOverrides(bench=tmp_path, sampling_config=tmp_path / "missing.yml"),
             env={},
         )
 

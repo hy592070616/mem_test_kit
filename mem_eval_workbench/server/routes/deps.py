@@ -44,6 +44,7 @@ class WorkbenchState:
     root: Path
     daily_reports: Path
     kit_root: Path
+    kit_source: dict[str, str]
     frontend_dir: Path
     revision: str
     tags: list[str]

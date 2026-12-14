@@ -18,7 +18,7 @@ import {
   TASK_STATUS_FILTER_OPTIONS,
 } from "./tasks-list-render.js";
 import { fetchActive, fetchPlans, updateRunStatus } from "../components/routine-plans.js";
-import { renderRoutinePanel, routineToggleLabel, wireRoutinePanel } from "./tasks-routines.js";
+import { renderRoutinePanel, wireRoutinePanel } from "./tasks-routines.js";
 
 export async function listPage(gen, query, defaultsP, opts = {}) {
   const main = getMain();
@@ -62,10 +62,9 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
     state.selectedReports.clear();
   }
 
-  const availTargets = liveStatus?.available_targets || plansResp?.available_targets || [];
+  const availTargets = plansResp?.available_targets || liveStatus?.available_targets || [];
   const params = new URLSearchParams(query || "");
-  const openInitially = params.get("schedule") === "1" || params.get("trigger") === "1";
-  const routinePanelHtml = renderRoutinePanel({ plansResp, availTargets, liveStatus, openInitially });
+  const jumpToPlans = params.get("schedule") === "1" || params.get("trigger") === "1";
 
   const kindCounts = { daily_routine: 0, weekly_routine: 0, custom_suite: 0, comparison: 0 };
   for (const b of dailyRuns) kindCounts[b.kind] = (kindCounts[b.kind] || 0) + 1;
@@ -86,12 +85,7 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
     `<button type="button" data-kind="${kind}" aria-pressed="${state.taskFilter.kind === kind}">${label}<span class="pill-count">${count}</span></button>`;
 
   main.innerHTML =
-    header(
-      "任务管理",
-      "",
-      `<button type="button" id="routine-panel-toggle" aria-controls="routine-panel" aria-expanded="${openInitially}">${routineToggleLabel(plansResp)}</button>` + btn("#/launch", "+ 发起评测", true),
-    ) +
-    routinePanelHtml +
+    header("任务管理", "", btn("#/launch", "+ 发起评测", true)) +
     `<div class="metrics">${metric("执行记录", totalExecCount)}${metric("运行中", runningExecCount)}${metric("已完成", completedExecCount)}${metric("可对比报告", availableDiffKeys.size)}</div>
      <section class="panel"><div class="tasks-panel-head">
        <div class="kind-pills" role="group" aria-label="按类型筛选">
@@ -117,7 +111,8 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
          <button type="button" id="compare-exit" class="btn-sm">退出对比</button>
        </div>
      </div>
-     <small role="status" id="refresh-state"></small><div id="rows"></div></section>`;
+     <small role="status" id="refresh-state"></small><div id="rows"></div></section>` +
+    renderRoutinePanel({ plansResp, liveStatus });
 
   const rows = main.querySelector("#rows");
   const compareBar = main.querySelector("#compare-bar");
@@ -128,10 +123,8 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
   const hideFailedBtn = main.querySelector("#toggle-hide-failed");
   const search = main.querySelector('input[type="search"]');
   const statusSel = main.querySelector("#filter-status");
-  const { panel: schedPanel } = wireRoutinePanel(main, {
-    plansResp, availTargets,
-    onToggle: () => scheduleVisiblePoll(refresh, 0),
-  });
+  const { panel: schedPanel } = wireRoutinePanel(main, { plansResp, availTargets, liveStatus });
+  const panelBusy = () => schedPanel.hasAttribute("data-launching") || schedPanel.querySelector("form");
 
   function syncSelection() {
     const keys = [...state.selectedReports];
@@ -325,6 +318,7 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
     renderRows();
   };
   renderRows();
+  if (jumpToPlans && opts.preserveScroll == null) schedPanel.scrollIntoView({ block: "start" });
 
   if (usedCacheSig !== null) {
     fetchFresh().then((freshBundle) => {
@@ -332,33 +326,33 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
       const nextEntry = writeViewCache("tasks", freshBundle);
       if (nextEntry.sig === usedCacheSig) return;
       const focused = document.activeElement;
-      const editingPlan = !schedPanel.hidden && schedPanel.querySelector("form:not([hidden])");
-      if (editingPlan || (focused && main.contains(focused) && focused.matches("input, select, textarea"))) return;
+      if (panelBusy() || (focused && main.contains(focused) && focused.matches("input, select, textarea"))) return;
       const y = window.scrollY;
       clearScheduledPoll(); stopLiveClockTicker();
-      listPage(gen, schedPanel.hidden ? "" : "schedule=1", defaultsP, { prefetched: freshBundle, fresh: true }).then(() => { if (gen === state.generation) window.scrollTo(0, y); });
+      listPage(gen, "", defaultsP, { prefetched: freshBundle, fresh: true }).then(() => { if (gen === state.generation) window.scrollTo(0, y); });
     }).catch(() => {});
   }
   // Keep the editor mounted during polling, including when a batch finishes.
   function scheduleRefresh() {
-    if (!schedPanel.hidden || runningExecCount || liveStatus?.active) scheduleVisiblePoll(refresh, 5000);
+    const busy = runningExecCount || liveStatus?.active !== false || panelBusy();
+    scheduleVisiblePoll(refresh, busy ? 5000 : 30000);
   }
   async function refresh() {
     if (gen !== state.generation || !schedPanel.isConnected) return;
     const status = await fetchActive().catch(() => null);
     if (gen !== state.generation || !schedPanel.isConnected) return;
     const feedback = main.querySelector("#refresh-state");
+    updateRunStatus(main, status);
     if (!status) {
       feedback.textContent = "进度刷新失败，保留上次结果，稍后重试";
       return scheduleRefresh();
     }
     feedback.textContent = "";
-    updateRunStatus(main, status);
     const same = status.active === liveStatus?.active && status.batch_id === liveStatus?.batch_id &&
       status.instance_id === liveStatus?.instance_id;
     const activeRow = dailyRuns.find(b => b.batch_id === status.batch_id);
     const singles = standaloneTasks.filter(t => ["running", "queued", "stopping"].includes(t.status));
-    let changed = !same;
+    let changed = !same || plansResp?.plans.some(p => p.next_trigger_at && Date.parse(p.next_trigger_at) <= Date.now());
     if (same && activeRow && status.active) {
       const existing = new Map((activeRow.targets || []).map(t => [t.run_dir, t]));
       const targets = (status.targets || []).map(t => ({ ...existing.get(t.run_dir), ...t }));
@@ -385,7 +379,7 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
       }
     }
     if (same && (status.active || singles.length)) renderRows();
-    if (!changed || schedPanel.querySelector("form:not([hidden])")) return scheduleRefresh();
+    if (!changed || panelBusy()) return scheduleRefresh();
     const focused = document.activeElement;
     if (main.contains(focused) && focused?.matches("input, select, textarea")) return scheduleRefresh();
     triggerRoute({ preserveScroll: window.scrollY, fresh: true, silent: true });

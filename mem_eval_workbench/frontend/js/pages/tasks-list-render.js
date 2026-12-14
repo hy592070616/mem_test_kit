@@ -2,7 +2,7 @@
 import { badge, reportLink, storageLink } from "../core/dom.js";
 import {
   batchKindInfo,
-  batchPresetLabel,
+  batchSampleLabel,
   duration,
   escapeHTML,
   fmtBatchTime,
@@ -145,7 +145,7 @@ export function renderSuiteRows(b, availTargets, opts = {}) {
   const srcLabel = b.is_official_main || isDefaultRepo
     ? `${src.ref || "mem2.0"}${src.short_commit ? ` · ${src.short_commit}` : ""}`
     : `${src.repo_label}${src.ref ? ` @ ${src.ref}` : ""}${src.short_commit ? ` · ${src.short_commit}` : ""}`;
-  const subParts = [srcLabel, batchPresetLabel(b, false)];
+  const subParts = [srcLabel, batchSampleLabel(b)];
   if (b.triggered_by) subParts.push(`触发 ${b.triggered_by}`);
   const nowMs = Date.now();
   const elapsedAttr = b.active && b.elapsed_seconds != null && Number.isFinite(Number(b.elapsed_seconds))
@@ -218,7 +218,7 @@ export function renderStandaloneRow(t, opts = {}) {
   if (!["running", "queued", "stopping"].includes(t.status)) {
     actions.push(`<button type="button" class="link-btn danger-link" data-delete-task="${escapeHTML(t.id)}" data-task-name="${escapeHTML(t.config.name)}">删除</button>`);
   }
-  const metaParts = [sampleLabel(t.config.sample, state.settings.samples), `Top ${t.config.cutoff}`];
+  const metaParts = [sampleLabel(t.config.sample), `Top ${t.config.cutoff}`];
   if (t.sut_source_resolved?.repo_label) {
     const repo = t.sut_source_resolved.repo_label === "openJiuwen/agent-memory" ? "" : t.sut_source_resolved.repo_label;
     const ref = t.sut_source_resolved.ref || "";

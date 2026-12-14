@@ -1,214 +1,178 @@
-// Shared fields for editing a schedule or reviewing one manual run.
-import { api } from "../core/api.js";
-import { escapeHTML, opt } from "../core/format.js";
+// Draft edits are committed only by the save action.
+import { escapeHTML } from "../core/format.js";
+import { mountRoutineSamples } from "./routine-samples.js";
 
-export function editorHtml({ plansResp, availTargets, manual = false }) {
-  const recentSources = plansResp?.recent_sources || [];
-  const defaultRepo = plansResp?.default_repo_url || "";
-  const defaultRef = plansResp?.default_ref || "mem2.0";
-  const targets = availTargets
-    .map(
-      (t) => `<label class="daily-target-item">
-        <input type="checkbox" name="routine_target" value="${escapeHTML(t.id)}">
-        <div><span>${escapeHTML(t.name || `${t.subject_name} · ${t.config_group}`)}${
-          t.profile_id
-            ? ` <a class="inline-edit-link" target="_blank" rel="noopener" href="#/profile-edit/${encodeURIComponent(t.profile_id)}">编辑方案 ↗</a>`
-            : ""
-        }</span>${t.description && t.description !== t.name ? `<small>${escapeHTML(t.description)}</small>` : ""}</div>
-      </label>`,
-    )
-    .join("");
-  const recent = recentSources
-    .map(
-      (s) =>
-        `<button type="button" class="quick-chip" data-recent-repo="${escapeHTML(s.repo_url)}" data-recent-ref="${escapeHTML(s.ref)}">${escapeHTML(s.repo_label)}${s.ref ? ` @ ${escapeHTML(s.ref)}` : ""}</button>`,
-    )
-    .join("");
+function targetOption(t) {
+  const label = t.name || [t.subject_name, t.config_group].filter(Boolean).join(" · ") || t.id;
+  const link = t.profile_id
+    ? `<a href="#/profile-edit/${encodeURIComponent(t.profile_id)}" target="_blank" rel="noopener" aria-label="查看方案 ${escapeHTML(label)}">↗</a>` : "";
+  return `<div class="routine-option"><label>
+    <input type="checkbox" name="routine_target" value="${escapeHTML(t.id)}">
+    <span>${escapeHTML(label)}</span></label>${link}</div>`;
+}
+
+function timerFields() {
+  return `<div class="routine-timer">
+    <label class="routine-enable">
+      <span class="memory-switch"><input type="checkbox" role="switch" name="enabled"><span aria-hidden="true"></span></span>
+      启用定时</label>
+      <span id="routine-editor-days"></span>
+      <label>触发时间<input type="time" name="trigger_at" required></label>
+    <label>截止时间<input type="time" name="deadline_at"></label>
+    <button type="button" class="link-btn" data-no-deadline>清除截止时间</button>
+    <small id="routine-deadline-hint"></small>
+  </div>`;
+}
+
+const competitors = [["resurface", "Resurface"], ["mnemotree", "mnemotree"]];
+
+function codeRow(id, label, version, locked = false) {
+  const repoName = id === "sut" ? "Agent Memory 代码仓（支持 Fork）" : `${label} 代码仓`;
+  const versionName = id === "sut" ? "sut_ref" : `${id}_commit`;
+  const attributes = locked ? "readonly" : "required";
+  const pattern = id === "sut" || locked ? "" : 'pattern="[a-fA-F0-9]{7,40}" title="7 至 40 位十六进制提交 ID"';
+  return `<div class="routine-code-row" role="group" aria-label="${label}">
+    <strong>${label}${locked ? "<small>只读</small>" : ""}</strong>
+    <label><span>代码仓${id === "sut" ? "（支持 Fork）" : ""}</span>
+      <input type="${locked ? "text" : "url"}" name="${id}_repo" aria-label="${repoName}" spellcheck="false" ${attributes}></label>
+    <label><span>${version}</span>
+      <input type="text" name="${versionName}" aria-label="${label} ${version}" spellcheck="false" ${attributes} ${pattern}></label>
+  </div>`;
+}
+
+function codeFields() {
+  return `<div class="routine-code">
+    ${codeRow("kit", "评测工具", "Commit ID", true)}
+    ${codeRow("sut", "Agent Memory", "分支名或 Commit ID")}
+    ${competitors.map(([id, label]) => codeRow(id, label, "Commit ID")).join("")}
+  </div>`;
+}
+
+export function editorHtml({ availTargets }) {
   return `<form id="routine-plan-form" class="routine-editor" hidden>
-    <h3 id="routine-editor-title">定时评测</h3>
-    ${manual ? "" : `<div class="schedule-status-strip">
-      <label><span class="memory-switch"><input type="checkbox" role="switch" name="enabled"><span aria-hidden="true"></span></span>
-        启用定时（上海时间 · <span id="routine-editor-days"></span>）</label>
-    </div>`}
-    <div class="daily-trigger-grid">
+    <p class="routine-unsaved" role="status" hidden>修改尚未保存，立即运行和定时触发仍使用已保存的配置。</p>
+    <section class="routine-section">
+      <h3>定时器<small>上海时间</small></h3>
+      ${timerFields()}
+    </section>
+    <section class="routine-section">
+      <h3>运行方案<small>可多选</small></h3>
       <div>
-        <div class="rowhead daily-subhead">
-          <strong>评测目标</strong>
-          <div class="quick-chips">
-            <a class="quick-chip" href="#/configs">管理记忆方案 →</a>
-            <button type="button" class="quick-chip" data-target-preset="saved">恢复已保存目标</button>
-            <button type="button" class="quick-chip" data-target-preset="agent">仅 Agent Memory</button>
-            <button type="button" class="quick-chip" data-target-preset="baseline">仅 baseline_top50</button>
-          </div>
-        </div>
-        <div class="daily-target-list">${targets}</div>
-      </div>
-      <div>
-        <div class="sut-source-head">
-          <strong>Agent Memory 代码来源</strong>
-          <div class="sut-mode-tabs" role="group" aria-label="代码来源模式">
-            <button type="button" data-sut-mode="branch" aria-pressed="true">官方 / Fork 分支</button>
-            <button type="button" data-sut-mode="mr" aria-pressed="false">PR 号 / 链接</button>
-          </div>
-        </div>
-        <div class="quick-chips" id="routine-recent-chips">
-          <button type="button" class="quick-chip" data-recent-repo="${escapeHTML(defaultRepo)}" data-recent-ref="${escapeHTML(defaultRef)}">官方 mem2.0</button>${recent}
-        </div>
-        <div class="daily-remote-stack">
-          <label id="routine-repo-wrap">代码仓库 URL<input type="text" name="sut_repo" placeholder="${escapeHTML(defaultRepo)}"></label>
-          <div class="sched-ref-row">
-            <label><span id="routine-ref-label">分支 / Commit</span><input type="text" name="sut_ref"></label>
-            <button type="button" id="routine-resolve-btn">校验</button>
-          </div>
-          <p class="sut-resolve-result" id="routine-resolve-result" aria-live="polite"></p>
-        </div>
-        <div class="daily-schedule-times">
-          ${manual ? "" : '<label>触发时间<input type="text" name="trigger_at" placeholder="00:00" required></label>'}
-          <label>截止时间（上海时间，留空不限时）<input type="text" name="deadline_at" placeholder="不限时"></label>
-          <label>评测题集<select name="sampling_preset"></select></label>
-        </div>
-        <div class="schedule-update-checks">
-          <label><input type="checkbox" name="update_kit">运行前更新 mem_test_kit</label>
-          <label><input type="checkbox" name="update_competitors">更新竞品仓</label>
+        <div class="routine-options">${availTargets.map(targetOption).join("") || '<span class="muted">暂无可用方案，请先在配置管理中添加。</span>'}</div>
+        <div class="routine-shortcuts">
+          <button type="button" class="link-btn" data-target-action="all">全选</button>
+          <button type="button" class="link-btn" data-target-action="clear">清空</button>
+          <button type="button" class="link-btn" data-target-action="saved">恢复原选择</button>
+          <a href="#/configs" target="_blank" rel="noopener">管理方案 ↗</a>
         </div>
       </div>
-    </div>
+    </section>
+    <section class="routine-section">
+      <h3>代码配置</h3>
+      ${codeFields()}
+    </section>
+    <section class="routine-section">
+      <h3>题集配置<output id="routine-sample-count" aria-live="polite"></output></h3>
+      <div>
+        <p class="help" id="routine-weekly-note" hidden>周评固定使用 LoCoMo Refined 全量题集，覆盖 10 段完整对话。</p>
+        <div id="routine-samples"></div>
+        <div id="routine-targeted" hidden></div>
+      </div>
+    </section>
     <div class="daily-trigger-foot">
       <span class="help" id="routine-selection" aria-live="polite"></span>
       <div class="actions">
         <span class="formerror" role="alert" id="routine-editor-err"></span>
-        ${manual
-          ? '<a class="btn" href="#/tasks?schedule=1">返回定时评测</a><span id="routine-run-hint" class="help">检查批次状态中…</span><button type="submit" class="primary" id="routine-editor-run" hidden>立即运行</button>'
-          : '<button type="button" id="routine-editor-cancel">取消</button><button type="submit" class="primary" id="routine-editor-save">保存定时设置</button>'}
+        <button type="button" id="routine-editor-cancel">取消</button><button type="submit" class="primary" id="routine-editor-save">保存设置</button>
       </div>
     </div>
   </form>`;
 }
 
-export function bindEditor(main, { plansResp, availTargets, manual = false, submit }) {
+function bindSource(form, plansResp, plan) {
+  const fields = form.elements;
+  const kit = plansResp.kit_source || {};
+  fields.kit_repo.value = kit.repo_url || "本地工作台";
+  fields.kit_commit.value = kit.commit || "无法读取提交 ID";
+  fields.kit_commit.title = fields.kit_commit.value;
+  fields.sut_repo.value = plan.sut_repo;
+  fields.sut_ref.value = plan.sut_ref;
+  for (const [id] of competitors) {
+    fields[`${id}_repo`].value = plan.competitors[id].repo_url;
+    fields[`${id}_commit`].value = plan.competitors[id].commit;
+  }
+  return () => ({
+    sut_repo: fields.sut_repo.value.trim(),
+    sut_ref: fields.sut_ref.value.trim(),
+    competitors: Object.fromEntries(competitors.map(([id]) => [id, {
+      repo_url: fields[`${id}_repo`].value.trim(),
+      commit: fields[`${id}_commit`].value.trim(),
+    }])),
+  });
+}
+
+export function bindEditor(main, { plansResp, submit, signal }) {
   const form = main.querySelector("#routine-plan-form");
-  const err = main.querySelector("#routine-editor-err");
-  const resolveMsg = main.querySelector("#routine-resolve-result");
-  const defaultRepo = plansResp?.default_repo_url || "";
-  const defaultRef = plansResp?.default_ref || "mem2.0";
-  let editing = null;
-  let sutMode = "branch";
+  const fields = form.elements;
+  const err = form.querySelector("#routine-editor-err");
+  const button = form.querySelector('button[type="submit"]');
+  const boxes = [...form.querySelectorAll('input[name="routine_target"]')];
+  const chosen = () => boxes.filter(b => b.checked).map(b => b.value);
 
-  function updateSelection() {
-    const count = form.querySelectorAll('input[name="routine_target"]:checked').length;
-    const preset = form.elements.sampling_preset.selectedOptions[0]?.textContent || "";
-    form.querySelector("#routine-selection").textContent = `已选 ${count} 个目标 · ${preset}`;
-  }
-  form.addEventListener("change", updateSelection);
-
-  function syncSutMode(next) {
-    sutMode = next === "mr" ? "mr" : "branch";
-    form.querySelectorAll("[data-sut-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sutMode === sutMode)));
-    const repo = form.elements.sut_repo.value.trim().toLowerCase();
-    main.querySelector("#routine-repo-wrap").hidden = sutMode === "mr" && (!repo || repo === defaultRepo.toLowerCase());
-    main.querySelector("#routine-recent-chips").hidden = sutMode === "mr";
-    main.querySelector("#routine-ref-label").textContent = sutMode === "mr" ? "PR 号或链接" : "分支 / Commit";
-    form.elements.sut_ref.placeholder = sutMode === "mr" ? "如 PR#559、!559 或 PR 网页链接" : "如 mem2.0、feat/my-branch 或 commit SHA";
-  }
-
-  function openEditor(p) {
-    if (!p) return;
-    editing = p;
-    err.textContent = "";
-    resolveMsg.textContent = "";
-    main.querySelector("#routine-editor-title").textContent = `${p.label} · ${manual ? "运行一次" : "编辑定时"}`;
-    if (!manual) {
-      main.querySelector("#routine-editor-days").textContent = p.weekday_label;
-      form.elements.enabled.checked = Boolean(p.enabled);
-      form.elements.trigger_at.value = p.trigger_at || "00:00";
+  return function openEditor(plan) {
+    form.setAttribute("aria-label", plan.label);
+    form.querySelector("#routine-editor-days").textContent = plan.weekday_label;
+    fields.enabled.checked = Boolean(plan.enabled);
+    fields.trigger_at.value = plan.trigger_at || "00:00";
+    fields.deadline_at.value = plan.deadline_at || "";
+    const setTargets = (kind) => boxes.forEach(box => {
+      box.checked = kind === "saved" ? plan.targets.includes(box.value) : kind === "all";
+    });
+    setTargets("saved");
+    const source = bindSource(form, plansResp, plan);
+    let count = 0;
+    function updateSelection() {
+      const deadline = fields.deadline_at.value;
+      const overnight = deadline && deadline <= fields.trigger_at.value;
+      form.querySelector("[data-no-deadline]").hidden = !deadline;
+      form.querySelector("#routine-deadline-hint").textContent = !deadline
+        ? "未设置截止时间" : overnight ? "次日截止" : "";
+      form.querySelector("#routine-selection").textContent = `已选 ${chosen().length} 个方案 · 每个方案 ${count} 题`;
     }
-    const selected = new Set(p.targets || []);
-    form.querySelectorAll('input[name="routine_target"]').forEach((box) => { box.checked = selected.has(box.value); });
-    form.elements.sut_repo.value = p.sut_repo || defaultRepo;
-    form.elements.sut_ref.value = p.sut_mode === "mr" ? p.sut_mr || p.sut_ref || "" : p.sut_ref || defaultRef;
-    form.elements.deadline_at.value = p.deadline_at || "";
-    form.elements.sampling_preset.innerHTML = (p.sampling_presets || []).map((x) => opt(x.id, x.label, p.sampling_preset)).join("");
-    form.elements.update_kit.checked = p.update_kit !== false;
-    form.elements.update_competitors.checked = p.update_competitors !== false;
-    syncSutMode(p.sut_mode);
+    const sample = mountRoutineSamples(form, plan, n => { count = n; updateSelection(); }, signal);
+    form.addEventListener("change", updateSelection);
+    form.querySelector("[data-no-deadline]").onclick = () => {
+      fields.deadline_at.value = "";
+      form.dispatchEvent(new Event("change"));
+    };
+    form.querySelectorAll("[data-target-action]").forEach(b => {
+      b.onclick = () => {
+        setTargets(b.dataset.targetAction);
+        form.dispatchEvent(new Event("change"));
+      };
+    });
     updateSelection();
     form.hidden = false;
-    if (manual) return;
-    form.elements.enabled.focus({ preventScroll: true });
-    form.scrollIntoView({ block: "nearest" });
-  }
-
-  function collect() {
-    const targets = [...form.querySelectorAll('input[name="routine_target"]:checked')].map((x) => x.value);
-    const ref = form.elements.sut_ref.value.trim();
-    if (sutMode === "mr" && !ref) throw Error("PR 模式请填写 PR 号或链接");
-    const repo = sutMode === "mr" && /^https?:\/\//i.test(ref) ? "" : form.elements.sut_repo.value.trim();
-    return {
-      ...(manual ? { routine_plan: editing.id } : {
-        enabled: form.elements.enabled.checked,
-        trigger_at: form.elements.trigger_at.value.trim(),
-      }),
-      deadline_at: form.elements.deadline_at.value.trim(),
-      targets,
-      sampling_preset: form.elements.sampling_preset.value,
-      sut_mode: sutMode,
-      sut_repo: repo,
-      sut_ref: sutMode === "mr" ? "" : ref,
-      sut_mr: sutMode === "mr" ? ref : "",
-      update_kit: Boolean(form.elements.update_kit.checked),
-      update_competitors: Boolean(form.elements.update_competitors.checked),
+    form.onsubmit = async ev => {
+      ev.preventDefault();
+      if (form.hidden || button.hidden || button.disabled) return;
+      err.textContent = "";
+      button.disabled = true;
+      try {
+        const targets = chosen();
+        if (fields.enabled.checked && !targets.length) throw Error("请至少选择 1 个运行方案");
+        await submit(plan, {
+          enabled: fields.enabled.checked, trigger_at: fields.trigger_at.value,
+          deadline_at: fields.deadline_at.value,
+          targets,
+          ...sample(),
+          ...source(),
+        });
+      } catch (error) {
+        err.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
     };
-  }
-
-  form.querySelectorAll("[data-sut-mode]").forEach((b) => { b.onclick = () => syncSutMode(b.dataset.sutMode); });
-  form.querySelectorAll("[data-recent-repo]").forEach((b) => {
-    b.onclick = () => { form.elements.sut_repo.value = b.dataset.recentRepo || ""; form.elements.sut_ref.value = b.dataset.recentRef || ""; };
-  });
-  form.querySelectorAll("[data-target-preset]").forEach((b) => {
-    b.onclick = () => {
-      form.querySelectorAll('input[name="routine_target"]').forEach((box) => {
-        const meta = availTargets.find((t) => t.id === box.value);
-        if (b.dataset.targetPreset === "saved") box.checked = editing.targets.includes(box.value);
-        else if (b.dataset.targetPreset === "agent") box.checked = meta?.subject_id === "agent_memory" && Boolean(meta?.enabled);
-        else box.checked = box.value === "agent_memory__baseline_top50";
-      });
-      updateSelection();
-    };
-  });
-  main.querySelector("#routine-resolve-btn").onclick = async (ev) => {
-    const btnEl = ev.currentTarget;
-    btnEl.disabled = true;
-    resolveMsg.className = "sut-resolve-result";
-    resolveMsg.textContent = "正在通过 git ls-remote 校验…";
-    try {
-      const ref = form.elements.sut_ref.value.trim();
-      const repo = sutMode === "mr" && /^https?:\/\//i.test(ref) ? "" : form.elements.sut_repo.value.trim();
-      const res = await api("/api/daily/resolve-ref", { repo_url: repo, ref });
-      if (res.repo_url) form.elements.sut_repo.value = res.repo_url;
-      resolveMsg.className = "sut-resolve-result ok";
-      resolveMsg.innerHTML = `校验通过：<code>${escapeHTML(res.short_commit)}</code> · ${escapeHTML(res.repo_label)} @ <code>${escapeHTML(res.ref)}</code>`;
-    } catch (e) {
-      resolveMsg.className = "sut-resolve-result err";
-      resolveMsg.textContent = `校验失败：${e.message}`;
-    } finally {
-      btnEl.disabled = false;
-    }
   };
-  const button = form.querySelector('button[type="submit"]');
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    if (!editing || form.hidden || button.hidden || button.disabled) return;
-    err.textContent = "";
-    button.disabled = true;
-    try {
-      const payload = collect();
-      if (manual && !payload.targets.length) throw Error("请至少选择 1 个评测目标");
-      await submit(editing, payload);
-    } catch (e) {
-      err.textContent = e.message;
-    } finally {
-      button.disabled = false;
-    }
-  };
-  return openEditor;
 }

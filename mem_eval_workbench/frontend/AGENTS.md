@@ -12,8 +12,8 @@
 | `styles/` | 分层样式：`tokens`、`base`、`layout`、`components*`、`pages-*`、`canvas`、`responsive`（每文件 `<= 380` 行） |
 | `js/main.js` | 应用启动、主题切换初始化与 Hash 路由装配 |
 | `js/core/` | 无副作用基础设施：`format`、`dom`、`refresh`、`cache`、`state`、`api`、`router` |
-| `js/components/` | 可复用组件：定时配置与单次补跑表单、画布布局/渲染/交互、原生配置图、样本选择器、记忆方案编辑器、1D 扫描控件 |
-| `js/pages/` | 顶层视图：任务列表/定时评测与单次补跑（`#/launch?plan=daily` 或 `#/launch?plan=weekly_locomo`）/详情/批次详情/发起评测、配置工作台、评测趋势、环境与运维、三栏记忆检视器 |
+| `js/components/` | 可复用组件：定时任务编辑与运行控制、画布布局/渲染/交互、原生配置图、样本选择器、记忆方案编辑器、1D 扫描控件 |
+| `js/pages/` | 顶层视图：任务列表/定时任务管理与补跑（`#/launch?plan=daily` 或 `#/launch?plan=weekly_locomo`）/详情/批次详情/发起评测、配置工作台、评测趋势、环境与运维、三栏记忆检视器 |
 | `explorer/` | 独立同源记忆检视子视图（MCP 实时模式与只读快照兼容），遵守 Apache 2.0 许可 |
 
 ## 工程红线
@@ -23,6 +23,7 @@
 - 严格遵守 `default-src 'self'` CSP（零内联 `<script>` 与内联事件属性）；所有动态文本必须通过 `escapeHTML` 或 `textContent` 安全渲染。
 - 禁止硬编码真实生产主机 IP 或明文 API Key；默认模型端点从 `/api/defaults` 或 `/api/model-profiles` 读取。
 - `main.js` 中新增懒加载页面（`import("./pages/...")`）必须同步加入 `PREFETCH_MODULES`，空闲时以 `modulepreload` 预取。
+- 任务总表下方和发起评测的日评、周评入口共用定时任务面板。评测工具行只读，使用服务端与页头共用的仓库和提交信息。立即运行只提交计划 ID，未保存的修改仅保留在编辑区。日评和自定义评测使用同一套选题组件。「按数据集」中 LoCoMo Refined 只显示一行，开关控制是否选用，题量选择器控制同一数据源的选题范围。
 - 运行中任务的轮询必须在 `document.hidden` 时暂停，并在路由 cleanup（`state.activeInspectorCleanup` 等）中清除定时器。
 - 改动后必须执行 `node --check`（覆盖全部 `.js`/`.mjs`）与 `node --test tests/unit/mem_eval_workbench/frontend/test_*.mjs`。
 - 进度刷新保留焦点、展开状态和已选报告。仅对可信渲染器生成的内容调用 `refreshMarkup`。内存视图缓存最多保留最近使用的 32 项。

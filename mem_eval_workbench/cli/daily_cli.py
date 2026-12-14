@@ -34,8 +34,8 @@ def _add_run_subparser(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--targets", default="", help="逗号分隔的目标 ID 列表")
     p.add_argument("--deadline-at", default="", help="优雅截止时间 HH:MM")
     p.add_argument("--sampling-config", type=Path, default=None, help="采样配置 YAML 路径")
-    p.add_argument("--sampling-preset", default="", help="采样档位（daily_1152 / smoke_8 等）")
     p.add_argument("--no-auto-update", action="store_true", help="跳过仓库自动更新")
+    p.add_argument("--routine-code", type=Path, help="已保存的定时任务代码配置文件")
     p.add_argument("--sut-repo", default="", help="自定义 SUT 代码仓库 URL")
     p.add_argument("--sut-ref", default="", help="自定义 SUT 分支或 Commit")
     p.add_argument("--sut-mr", default="", help="自定义 SUT MR/PR 编号")
@@ -127,6 +127,7 @@ def _build_sut_source_env(
     mr = str(ns.sut_mr or "").strip()
     if not (repo or ref or mr):
         return {}
+    from mem_eval_workbench.daily.routine_sources import agent_environment
     from mem_eval_workbench.daily.sut_source import (
         SutResolveOptions,
         is_official_default_source,
@@ -151,18 +152,7 @@ def _build_sut_source_env(
             base_sut=runtime_cfg.sut_root,
         ),
     )
-    out = {
-        "MINI8_SUT_REPO": str(resolved.get("repo_url") or ""),
-        "MINI8_SUT_REF": str(resolved.get("ref") or ""),
-        "MINI8_SUT_BRANCH_LABEL": str(resolved.get("sut_branch") or ""),
-        "MINI8_SUT_MR": str(resolved.get("sut_mr") or ""),
-        "MINI8_SUT_NON_PRIMARY": "false" if resolved.get("is_official_main") else "true",
-    }
-    if resolved.get("checkout_dir"):
-        out["MINI8_SUT"] = str(Path(resolved["checkout_dir"]).resolve())
-    if resolved.get("commit"):
-        out["MINI8_SUT_REV"] = str(resolved["commit"])
-    return out
+    return agent_environment(resolved)
 
 
 def _cmd_run(ns: argparse.Namespace) -> int:
@@ -176,12 +166,13 @@ def _cmd_run(ns: argparse.Namespace) -> int:
             sut=ns.sut,
             reports_root=ns.reports_root,
             sampling_config=ns.sampling_config,
-            sampling_preset=ns.sampling_preset,
             deadline_at=ns.deadline_at,
             no_auto_update=bool(ns.no_auto_update),
             allow_local_sut=bool(ns.allow_local_sut),
         )
     )
+    if ns.routine_code and (ns.sut_repo or ns.sut_ref or ns.sut_mr or ns.suite_config):
+        raise ValueError("定时任务的代码配置不能用命令行参数覆盖")
     sut_updates = _build_sut_source_env(ns, runtime_cfg)
     local_defaults = merge_local_env_defaults(
         os.environ,
@@ -211,8 +202,16 @@ def _cmd_run(ns: argparse.Namespace) -> int:
             weekly_prune_keep_days=retention.weekly_keep_days,
             worker_log_keep_days=retention.worker_log_keep_days,
         )
+        code_env: dict[str, str] = {}
+        if ns.routine_code:
+            from mem_eval_workbench.daily.routine_sources import prepare_routine_code
+
+            code_env = prepare_routine_code(
+                ns.routine_code, runtime_cfg, suite.select_targets(target_ids=targets)
+            )
         notice("开始日评", run_date)
-        rc, summary = run_daily_suite(suite, options=opts)
+        with scoped_daily_env(code_env):
+            rc, summary = run_daily_suite(suite, options=opts)
         if summary.get("interrupted"):
             title = "日评已中断"
         else:

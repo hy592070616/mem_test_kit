@@ -3,8 +3,8 @@ import { api } from "../core/api.js";
 import { escapeHTML } from "../core/format.js";
 import { state } from "../core/state.js";
 
-export function sampleLabel(sample, presets) {
-  if (typeof sample === "string") return presets?.[sample]?.label || sample;
+export function sampleLabel(sample) {
+  if (typeof sample === "string") return "历史题集";
   if (sample && typeof sample === "object") {
     if (sample.kind === "targeted") {
       const cnt = Array.isArray(sample.query_ids) ? sample.query_ids.length : 0;
@@ -19,7 +19,7 @@ export function parseTargetedIds(text) {
   return [...new Set(String(text || "").split(/[\s,，;；、|]+/u).filter(Boolean))];
 }
 
-export function mountTargetedPicker(panel, settings, initialIds, onChange) {
+export function mountTargetedPicker(panel, settings, initialIds, onChange, signal = state.routeAbort?.signal) {
   panel.innerHTML = `<div class="target-picker">
     <button type="button" class="target-trigger" aria-expanded="false">选择题目 <span></span><i aria-hidden="true">▾</i></button>
     <div class="target-menu" hidden>
@@ -148,7 +148,7 @@ export function mountTargetedPicker(panel, settings, initialIds, onChange) {
     (event) => {
       if (!menu.hidden && !picker.contains(event.target)) closeMenu();
     },
-    { signal: state.routeAbort?.signal },
+    { signal },
   );
   results.onchange = (event) => {
     const id = event.target.value;
@@ -172,139 +172,134 @@ export function mountTargetedPicker(panel, settings, initialIds, onChange) {
   return { ids: () => [...selected], setIds };
 }
 
-export function renderLocomoOverview(preset, familyLabels = {}) {
-  if (!preset) return "";
-  const total = Number(preset.count) || 0;
-  const dims = [];
-  for (const row of Object.values(preset.quotas || {})) {
-    for (const [dim, rawCount] of Object.entries(row || {})) {
-      const count = Number(rawCount) || 0;
-      if (count > 0) dims.push({ dim, label: familyLabels[dim] || dim, count });
-    }
-  }
-  const cards = dims
-    .map(({ label, count }) => {
-      const share = total > 0 ? `${((100 * count) / total).toFixed(1)}%` : "—";
-      return `<div class="sample-locomo-card"><strong>${escapeHTML(label)}</strong><div class="sample-locomo-stat"><span>${count} 题</span><small>${share}</small></div></div>`;
-    })
-    .join("");
-  return `<div class="sample-locomo-head">
-      <div class="sample-locomo-title"><strong>LoCoMo Refined 全量题集</strong><span class="sample-locomo-meta">10 段完整对话 · ${dims.length} 个测试维度 · 共 ${total} 题 · 与周例行同源，可复用周评缓存</span></div>
-      <span class="sample-locomo-note">本次为自定义评测，不计入周评趋势</span>
-    </div>${cards ? `<div class="sample-locomo-grid">${cards}</div>` : ""}`;
-}
-
 export function mountSampleEditor(
   panel,
   settings,
   initial,
-  { output, targetedPanel, startTargeted = false, presetKeys = ["mini", "extended"], onChange } = {},
+  { output, targetedPanel, startTargeted = false, onChange, readOnly = false } = {},
 ) {
-  const presets = settings.samples;
-  const capacity = presets.full.quotas;
-  if (initial && typeof initial === "object" && initial.kind === "targeted") {
-    panel.innerHTML = '<div class="rowhead"><h2>评测样本配置（定向复测题单）</h2></div><div class="sample-targeted"></div>';
-    const picker = mountTargetedPicker(panel.querySelector(".sample-targeted"), settings, initial.query_ids || [], () =>
-      panel.dispatchEvent(new Event("change", { bubbles: true })),
-    );
-    return () => {
-      const ids = picker.ids();
-      if (!ids.length) throw new Error("定向题单至少需要 1 个 query_id");
-      return { ...initial, query_ids: ids };
-    };
-  }
-  // The weekly corpus has its own selection key, outside the daily quota matrix.
-  const locomo = "locomo_refined_full";
-  const useLocomo = initial === locomo && presets[locomo];
-  const usingPreset = typeof initial === "string";
-  const fallbackKey = usingPreset && !useLocomo && Object.hasOwn(presets, initial) ? initial : "mini";
-  let quotas = structuredClone(usingPreset || !initial?.quotas ? presets[fallbackKey].quotas : initial.quotas);
-  let view = startTargeted ? "targeted" : useLocomo ? locomo : initial?.view || "dataset";
-  const cells = Object.entries(capacity).flatMap(([dataset, row]) =>
-    Object.entries(row).map(([dimension, count]) => ({ dataset, dimension, count })),
+  const { capacity: daily, native_locomo: native } = settings.sampling;
+  let quotas = structuredClone(initial.quotas || {});
+  let pinned = structuredClone(initial.pinned || {});
+  let sourceKeys = structuredClone(initial.source_keys || {});
+  let view = startTargeted ? "targeted" : initial.view || "dataset";
+  // Saved quotas also identify the active range for a partial selection by dimension.
+  let fullLocomo = readOnly || Object.entries(quotas.locomo_refined || {}).some(
+    ([family, n]) => n > (daily.locomo_refined[family] || 0),
   );
+  const capacity = () => readOnly ? native : fullLocomo ? { ...daily, ...native } : daily;
   const selected = ({ dataset, dimension }) => quotas[dataset]?.[dimension] ?? 0;
-  function matchedPreset() {
-    return Object.keys(presets).find((key) => key !== locomo &&
-      cells.every((cell) => selected(cell) === (presets[key].quotas[cell.dataset]?.[cell.dimension] ?? 0)),
-    );
-  }
-  const presetLabels = { one: "中文单题", mini: "冒烟", daily: "标准日评", extended: "扩展日评" };
+  const sum = matrix => Object.values(matrix).flatMap(Object.values).reduce((a, b) => a + b, 0);
+  const dailyCount = sum({ locomo_refined: daily.locomo_refined });
+  const fullCount = sum(native);
   panel.innerHTML = `${output ? "" : '<div class="rowhead"><h2>评测样本配置</h2><output aria-live="polite"></output></div>'}
     <div class="sample-toolbar">
       <div class="sample-views" role="group" aria-label="样本选择方式">
         <button type="button" data-view="dataset">按数据集</button>
         <button type="button" data-view="dimension">按测试维度</button>
-        ${presets[locomo] ? `<button type="button" data-view="${locomo}">LoCoMo 全量 · ${presets[locomo].count} 题</button>` : ""}
         ${targetedPanel ? '<button type="button" data-view="targeted">定向题单</button>' : ""}
       </div>
       <div class="sample-actions"><span></span>
-        ${presetKeys
-          .filter((key) => key !== locomo && presets[key])
-          .map(
-            (key) => `<button type="button" data-preset="${escapeHTML(key)}" title="${escapeHTML(presets[key].label)}">${escapeHTML(presetLabels[key] || presets[key].label)} · ${presets[key].count} 题</button>`,
-          )
-          .join("")}
         <button type="button" data-all="true">全选</button><button type="button" data-all="false">清空</button></div>
     </div>
-    <div class="sample-locomo" hidden>${renderLocomoOverview(presets[locomo], settings.family_labels)}</div>
     <div class="sample-list"></div>`;
   const list = panel.querySelector(".sample-list");
   const actions = panel.querySelector(".sample-actions");
   const counter = output || panel.querySelector("output");
   const groups = new Map();
-  const labels = () => (view === "dataset" ? settings.dataset_labels : settings.family_labels);
-  function buildList() {
-    if (view === "targeted" || view === locomo) { sync(); return; }
+  function groupCells() {
     groups.clear();
-    for (const cell of cells) {
-      const key = cell[view];
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(cell);
+    for (const [dataset, row] of Object.entries(capacity())) {
+      for (const [dimension, count] of Object.entries(row)) {
+        const key = view === "dataset" ? dataset : dimension;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push({ dataset, dimension, count });
+      }
     }
-    panel.querySelector(".sample-actions > span").textContent =
+  }
+
+  function renderGroup(key) {
+    const datasets = view === "dataset";
+    const labels = datasets ? settings.dataset_labels : settings.family_labels;
+    const name = escapeHTML(labels[key] || key);
+    const id = escapeHTML(`${panel.id}-${key}`);
+    const toggle = `<input type="checkbox" id="${id}" role="switch" ${readOnly ? "disabled" : ""}
+      data-group="${escapeHTML(key)}" aria-label="${name}"><span aria-hidden="true"></span>`;
+    if (datasets && key === "locomo_refined") {
+      return `<div class="sample-row sample-locomo">
+        <label for="${id}"><strong>${name}</strong></label>
+        <select aria-label="${name} 题量" data-locomo-size>
+          <option value="partial" hidden disabled></option>
+          <option value="${dailyCount}">${dailyCount.toLocaleString("zh-CN")} 题</option>
+          <option value="${fullCount}">全量 ${fullCount.toLocaleString("zh-CN")} 题</option>
+        </select>
+        <label class="memory-switch">${toggle}</label>
+      </div>`;
+    }
+    return `<label class="sample-row"><strong>${name}</strong><small></small>
+      <span class="memory-switch">${toggle}</span></label>`;
+  }
+
+  function buildList() {
+    if (view === "targeted") { sync(); return; }
+    groupCells();
+    actions.querySelector("span").textContent =
       view === "dataset" ? `${groups.size} 个数据集` : `${groups.size} 个测试维度`;
-    list.innerHTML = Array.from(
-      groups,
-      ([key]) =>
-        `<label class="sample-row"><strong>${escapeHTML(labels()[key] || key)}</strong><small></small>
-        <span class="memory-switch"><input type="checkbox" role="switch" data-group="${escapeHTML(key)}" aria-label="${escapeHTML(labels()[key] || key)}"><span aria-hidden="true"></span></span></label>`,
-    ).join("");
+    list.innerHTML = Array.from(groups.keys(), renderGroup).join("");
     sync();
   }
+
   function sync() {
     for (const input of list.querySelectorAll("input")) {
       const row = groups.get(input.dataset.group);
       const total = row.reduce((sum, c) => sum + c.count, 0);
       const n = row.reduce((sum, c) => sum + selected(c), 0);
       const partial = n > 0 && n < total;
-      input.checked = n > 0;
+      input.checked = n === total;
       input.indeterminate = partial;
-      const label = input.closest("label");
-      label.classList.toggle("is-partial", partial);
-      label.querySelector("small").textContent = partial ? `${n} / ${total} 题（部分）` : `${n} / ${total} 题`;
+      const item = input.closest(".sample-row");
+      item.classList.toggle("is-partial", partial);
       input.setAttribute("aria-description", `已选 ${n} 题，共 ${total} 题`);
+      const size = item.querySelector("[data-locomo-size]");
+      if (size) {
+        size.disabled = readOnly || !n;
+        size.options[0].textContent = partial ? `已选 ${n} 题` : "";
+        size.value = partial ? "partial" : String(total);
+        size.title = partial ? `已选 ${n} / ${total} 题，选择题量可重新选满` : size.getAttribute("aria-label");
+      } else {
+        item.title = partial ? "点击选满本组，再次点击清空" : "";
+        item.querySelector("small").textContent = partial ? `${n} / ${total} 题（部分）` : `${n} / ${total} 题`;
+      }
     }
-    const fixed = view === locomo;
-    const total = fixed ? presets[locomo].count : cells.reduce((sum, cell) => sum + selected(cell), 0);
-    panel.querySelector(".sample-locomo").hidden = !fixed;
+    const total = sum(quotas);
+    const limit = sum(capacity());
     const targeted = view === "targeted";
     counter.hidden = targeted;
-    list.hidden = actions.hidden = targeted || fixed;
+    list.hidden = targeted;
+    actions.hidden = list.hidden || readOnly;
     if (targetedPanel) targetedPanel.hidden = !targeted;
-    counter.textContent = fixed ? `已选 ${total} 题` : `已选 ${total} / ${presets.full.count} 题`;
-    const preset = fixed ? locomo : matchedPreset();
-    for (const button of actions.querySelectorAll("[data-preset]")) {
-      button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
-    }
+    counter.textContent = `已选 ${total} / ${limit} 题`;
     panel.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
     panel.querySelector('[data-all="false"]').disabled = total === 0;
-    panel.querySelector('[data-all="true"]').disabled = total === presets.full.count;
-    onChange?.({ view, count: total, preset });
+    panel.querySelector('[data-all="true"]').disabled = total === limit;
+    onChange?.({ view, count: total });
   }
   list.onchange = (ev) => {
     const input = ev.target;
-    for (const cell of groups.get(input.dataset.group)) {
+    if (readOnly) return;
+    if (input.matches("[data-locomo-size]")) {
+      fullLocomo = Number(input.value) === fullCount;
+      quotas.locomo_refined = structuredClone(capacity().locomo_refined);
+      delete pinned.locomo_refined;
+      delete sourceKeys.locomo_refined;
+      groupCells();
+      sync();
+      return;
+    }
+    const key = input.dataset.group;
+    for (const cell of groups.get(key)) {
+      delete pinned[cell.dataset];
+      delete sourceKeys[cell.dataset];
       if (input.checked) {
         (quotas[cell.dataset] ??= {})[cell.dimension] = cell.count;
       } else if (quotas[cell.dataset]) {
@@ -314,32 +309,32 @@ export function mountSampleEditor(
     }
     sync();
   };
-  panel.querySelectorAll("[data-view]").forEach((b) => { b.onclick = () => { view = b.dataset.view; buildList(); }; });
-  panel.querySelectorAll("[data-preset]").forEach((b) => {
+  panel.querySelectorAll("[data-view]").forEach(b => {
     b.onclick = () => {
-      const key = b.dataset.preset;
-      if (presets[key]) {
-        quotas = structuredClone(presets[key].quotas);
-        sync();
-        panel.dispatchEvent(new Event("change", { bubbles: true }));
-      }
+      if (view === b.dataset.view) return;
+      view = b.dataset.view;
+      buildList();
+      if (!readOnly) panel.dispatchEvent(new Event("change", { bubbles: true }));
     };
   });
   panel.querySelectorAll("[data-all]").forEach((b) => {
     b.onclick = () => {
-      quotas = b.dataset.all === "true" ? structuredClone(capacity) : {};
+      pinned = {};
+      sourceKeys = {};
+      quotas = b.dataset.all === "true" ? structuredClone(capacity()) : {};
       sync();
       panel.dispatchEvent(new Event("change", { bubbles: true }));
     };
   });
   buildList();
   return () => {
-    if (view === locomo) return locomo;
     if (!Object.keys(quotas).length) {
       list.querySelector("input")?.focus();
       throw Error("请至少选择一组评测样本");
     }
-    const key = matchedPreset();
-    return key || { view, quotas: structuredClone(quotas) };
+    const sample = { view, quotas };
+    if (Object.keys(pinned).length) sample.pinned = pinned;
+    if (Object.keys(sourceKeys).length) sample.source_keys = sourceKeys;
+    return structuredClone(sample);
   };
 }
