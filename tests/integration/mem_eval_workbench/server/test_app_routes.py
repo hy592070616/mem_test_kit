@@ -6,10 +6,12 @@ import json
 import os
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from mem_eval_workbench.server import WorkbenchConfig, create_app
+from mem_eval_workbench.server.services import environment_service
 
 SAME_ORIGIN = {"Origin": "http://testserver"}
 
@@ -83,6 +85,34 @@ def test_healthz_readyz_and_static_frontend_csp_etag(tmp_path: Path) -> None:
     assert "frame-ancestors 'self'" in exp.headers["Content-Security-Policy"]
     assert client.get("/explorer/js/api.js").status_code == 200
     assert client.get("/explorer/static/js/api.js").status_code == 200
+
+
+def test_index_shows_kit_commit_at_startup_and_revalidates_on_release(tmp_path: Path) -> None:
+    kit = (tmp_path / "kit").resolve()
+    cfg = WorkbenchConfig(bench=tmp_path, sut=tmp_path / "sut", root=tmp_path, kit_root=kit)
+    initial = "ab12cd34" + "0" * 32
+    released = "fedcba98" + "1" * 32
+    revisions = {kit: initial}
+    with patch.object(environment_service, "checkout_revision", revisions.get):
+        client = TestClient(create_app(cfg))
+        revisions[kit] = released
+        index = client.get("/")
+        assert f'title="工作台版本 {initial}">ab12cd34</code>' in index.text
+        cached = {"If-None-Match": index.headers["ETag"]}
+        assert client.get("/", headers=cached).status_code == 304
+        updated = TestClient(create_app(cfg)).get("/", headers=cached)
+        assert updated.status_code == 200
+        assert f'title="工作台版本 {released}">fedcba98</code>' in updated.text
+        assets = re.compile(r'/static/v/[^"]+')
+        assert assets.findall(index.text) == assets.findall(updated.text)
+
+
+def test_index_without_kit_checkout_omits_version(tmp_path: Path) -> None:
+    cfg = WorkbenchConfig(bench=tmp_path, sut=tmp_path, root=tmp_path, kit_root=tmp_path)
+    index = TestClient(create_app(cfg)).get("/")
+    assert index.status_code == 200
+    assert "评测工作台" in index.text
+    assert "workbench-version" not in index.text
 
 
 def test_same_origin_csrf_host_and_path_traversal_guards(tmp_path: Path) -> None:
