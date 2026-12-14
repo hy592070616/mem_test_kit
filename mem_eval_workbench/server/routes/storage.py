@@ -79,11 +79,15 @@ def get_explorer_stores(
 
 
 @router.get("/api/explorer/{task_id}/questions")
-def get_explorer_questions(request: Request, task_id: str) -> dict[str, Any]:
+def get_explorer_questions(request: Request, task_id: str, compact: bool = False) -> dict[str, Any]:
     """List all evaluated questions linked to history stores for ``task_id``."""
     wb = get_workbench(request)
     folder = task_store.task_dir(wb.root, task_id)
-    return explorer_service.task_questions_catalog(folder)
+    catalog = explorer_service.task_questions_catalog(folder)
+    # The inspector reads items. Keep the full response and shared cache intact for other clients.
+    if compact:
+        return {key: value for key, value in catalog.items() if key != "questions"}
+    return catalog
 
 
 @router.get("/api/explorer/{task_id}/{store_id}/logs")

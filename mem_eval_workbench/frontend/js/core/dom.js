@@ -224,3 +224,16 @@ export function initThemeToggle() {
     });
   }
 }
+
+export function preloadModules(modules, base, priority = "auto") {
+  const existing = new Set([...document.querySelectorAll('link[rel="modulepreload"]')].map(link => link.href));
+  for (const rel of modules) {
+    const href = new URL(rel, base).href;
+    if (existing.has(href)) continue;
+    const link = document.createElement("link");
+    link.rel = "modulepreload";
+    link.href = href;
+    link.fetchPriority = priority;
+    document.head.appendChild(link);
+  }
+}

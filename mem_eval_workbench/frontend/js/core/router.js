@@ -51,10 +51,6 @@ export function createRouter({ handlers, getDefaults }) {
     state.activeFormDirtyCheck = null;
     lastHash = location.hash;
 
-    if (state.dailyResizeListener) {
-      window.removeEventListener("message", state.dailyResizeListener);
-      state.dailyResizeListener = null;
-    }
     if (state.activeInspectorCleanup) {
       try { state.activeInspectorCleanup(); } catch { /* ignore */ }
       state.activeInspectorCleanup = null;

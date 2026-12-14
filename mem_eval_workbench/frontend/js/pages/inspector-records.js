@@ -311,7 +311,7 @@ export function renderRecordListItems(ctx) {
   pager.append(btns);
 }
 
-export async function loadRecords(ctx, targetOffset, { autoSelectFirst = false, preferredUnitId = "", preserveRight = false } = {}) {
+export async function loadRecords(ctx, targetOffset, { autoSelectFirst = false, preferredUnitId = "", preserveRight = false, firstPage = null } = {}) {
   const { dom, st, isCurrent, callExplorer, syncUrl, loadAndRenderUnitDetail } = ctx;
   if (!st.activeScope) return;
   st.listCtrl?.abort();
@@ -323,7 +323,7 @@ export async function loadRecords(ctx, targetOffset, { autoSelectFirst = false, 
   if (st.recordTier) payload.filters = { field: "tier", op: "eq", value: st.recordTier };
   if (st.recordQuery) payload.query = st.recordQuery;
   try {
-    const data = await callExplorer("list", payload, signal);
+    const data = await (firstPage || callExplorer("list", payload, signal));
     if (signal.aborted || !isCurrent()) return;
     if (targetOffset > 0 && data.items.length === 0 && data.count > 0) {
       await loadRecords(ctx, Math.max(0, Math.floor((data.count - 1) / RECORD_PAGE_SIZE) * RECORD_PAGE_SIZE), { autoSelectFirst, preserveRight });

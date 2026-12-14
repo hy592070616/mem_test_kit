@@ -58,6 +58,7 @@ router = APIRouter(tags=["daily"])
 def get_daily_reports_catalog(
     request: Request,
     official_only: bool = Query(default=False),
+    revision: bool = False,
     period: Literal["daily", "weekly"] | None = None,
 ) -> dict[str, Any]:
     """Return catalog of daily report days and runs."""
@@ -67,6 +68,7 @@ def get_daily_reports_catalog(
         official_only=official_only or period == "daily",
         weekly_only=period == "weekly",
         task_root=wb.root,
+        include_revision=bool(period and revision),
     )
 
 

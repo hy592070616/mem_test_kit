@@ -427,7 +427,7 @@ test("inspector separates dataset, sample and question numbers while backend sta
     sample: 50, dataset_label: "BEAM", failed: store.failed_indices.includes(i+1),
   }));
   await page.route("**/api/explorer", r => r.fulfill({json: {tasks: [{id:"t", name:"Test", status:"succeeded"}]}}));
-  await page.route("**/t/questions", r => r.fulfill({json: {items, stores: [store]}}));
+  await page.route("**/t/questions?compact=true", r => r.fulfill({json: {items, stores: [store]}}));
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   await page.route("**/s/backends", async r => { await pending; await r.fulfill({json: {scope}}); });

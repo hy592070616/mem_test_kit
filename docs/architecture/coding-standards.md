@@ -110,7 +110,7 @@
 ## 6. 前端 JS / CSS 工程规范
 
 1. **原生 ES Modules**：前端按 `core/`、`pages/`、`components/` 拆分原生 ES Module（`<script type="module">`），禁止全局命名空间污染与隐式脚本顺序依赖，不引入重型 Node 打包链。
-2. **首屏与切页性能**：一级视图统一使用 `viewCache` + `sessionStorage` + 后台静默校验（stale-while-revalidate），切页零白屏闪烁；静态资源必须带内容哈希 `?v=` 不可变缓存参数。
+2. **首屏与切页性能**：一级视图使用 `viewCache`、按需持久化的 `sessionStorage` 和后台静默校验（stale-while-revalidate）。空闲预取只使用有时限的内存缓存。工作台入口引用的静态资源使用内容哈希路径 `/static/v/<hash>/` 和不可变缓存。
 3. **样式分层与响应式**：CSS 按 `tokens / base / layout / components / pages / canvas` 拆分，所有颜色/字号/间距走 CSS 变量；覆盖宽屏（`>= 1440px`）、中屏（`<= 1080px`）、窄屏（`<= 660px`）三档布局。
 4. **静态校验与核心逻辑单测**：
    - 所有 `.js` / `.cjs` / `.mjs` 改动必须通过 `node --check`，既有前端逻辑单测（`tests/unit/mem_eval_workbench/frontend/test_*.mjs`）纳入 CI 必跑；

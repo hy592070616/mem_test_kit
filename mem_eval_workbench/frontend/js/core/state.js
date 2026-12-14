@@ -11,7 +11,6 @@ export const state = {
   routeAbort: null,
   renderedRouteKey: "",
   activeFormDirtyCheck: null,
-  dailyResizeListener: null,
   activeInspectorCleanup: null,
   routeFn: null,
   taskFilter: { q: "", s: "", kind: "all", hideFailed: false, page: 1, pageSize: 10 },

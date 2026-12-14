@@ -1,5 +1,6 @@
 // Daily and weekly trends have separate baselines, archives, URLs, and caches.
-import { api } from "../core/api.js";
+import { mountTrend } from "../components/trend-frame.js";
+import { reportCatalog } from "../components/page-data.js";
 import { readViewCache, writeViewCache } from "../core/cache.js";
 import { btn, empty } from "../core/dom.js";
 import { escapeHTML, fmtBatchTime, fmtMs, fmtNum, fmtSec, percent } from "../core/format.js";
@@ -12,7 +13,6 @@ export async function dailyPage(gen, query, opts = {}) {
   const period = weekly ? "weekly" : "daily";
   const label = weekly ? "周评" : "正式日评";
   const cacheKey = "daily-reports:" + period;
-  const catalogUrl = "/api/daily-reports?period=" + period;
   const urlFor = (scope, archive) => {
     const search = new URLSearchParams();
     if (scope === "weekly") search.set("period", scope);
@@ -67,24 +67,10 @@ export async function dailyPage(gen, query, opts = {}) {
 
   const paneTrend = main.querySelector("#daily-pane-trend");
   const paneArchive = main.querySelector("#daily-pane-archive");
-  const trendFrame = main.querySelector("#daily-trend-frame");
-  if (state.dailyResizeListener) window.removeEventListener("message", state.dailyResizeListener);
   const chartStatus = main.querySelector("#daily-chart-status");
-  trendFrame.onload = () => {
-    if (trendFrame.hasAttribute("src") && !trendFrame.hidden) chartStatus.hidden = true;
-  };
-  if (trendFrame) {
-    state.dailyResizeListener = (ev) => {
-      if (ev.source !== trendFrame.contentWindow) return;
-      if (ev.origin !== "null" && ev.origin !== location.origin) return;
-      if (!ev.data || ev.data.type !== "mem-eval-daily-trend-height") return;
-      const h = Number(ev.data.height);
-      if (Number.isFinite(h) && h > 0) trendFrame.style.height = `${Math.max(520, Math.ceil(h))}px`;
-    };
-    window.addEventListener("message", state.dailyResizeListener);
-  }
+  const trend = mountTrend(paneTrend, chartStatus, state.routeAbort.signal);
   function loadTab(target) {
-    if (target === "trend" && !trendFrame.hidden && !trendFrame.hasAttribute("src")) trendFrame.src = trendFrame.dataset.src;
+    if (target === "trend") trend.load();
     if (target === "archive" && catalog && !batchesEl.childElementCount) renderBatches();
   }
   main.querySelectorAll("[data-daily-tab]").forEach((b) => {
@@ -196,12 +182,13 @@ export async function dailyPage(gen, query, opts = {}) {
       ? `${periodCopy} · ${days.length} 个批次 · 最新 ${latest}`
       : `${periodCopy} · 暂无报告`;
     main.querySelector(".daily-head .tab-count").textContent = days.reduce((n, day) => n + (day.runs || []).length, 0);
-    const wasHidden = trendFrame.hidden;
-    trendFrame.hidden = !catalog.has_trend || !days.length;
-    if (trendFrame.hidden) {
+    const available = Boolean(catalog.has_trend && days.length);
+    const showLoading = trend.update(catalog, available);
+    if (!available) {
       chartStatus.innerHTML = empty(`暂无${label}趋势数据`, btn("#/tasks?schedule=1", "管理定时任务"));
       chartStatus.hidden = false;
-    } else if (wasHidden) {
+    } else if (showLoading) {
+      chartStatus.hidden = false;
       chartStatus.textContent = `正在加载${label}趋势图…`;
     }
     if (!paneArchive.hidden || batchesEl.childElementCount) renderBatches();
@@ -229,7 +216,7 @@ export async function dailyPage(gen, query, opts = {}) {
   else loadTab(initialTab);
   if (opts.prefetched) return;
   try {
-    const fresh = await api(catalogUrl);
+    const fresh = await (opts.pending || reportCatalog(period));
     if (gen !== state.generation) return;
     if (writeViewCache(cacheKey, fresh).sig !== cached?.sig) applyCatalog(fresh);
   } catch (error) {

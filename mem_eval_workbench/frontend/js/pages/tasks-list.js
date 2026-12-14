@@ -1,6 +1,7 @@
 // Tasks & Daily Suites management page (#/tasks).
 import { refreshMarkup } from "../core/refresh.js";
-import { api, getDefaults } from "../core/api.js";
+import { api } from "../core/api.js";
+import { taskData } from "../components/page-data.js";
 import { readViewCache, writeViewCache } from "../core/cache.js";
 import { applyProgressWidths, btn, confirmModal, empty, header, metric, notify, openUnifiedDiff } from "../core/dom.js";
 import { escapeHTML, opt } from "../core/format.js";
@@ -17,23 +18,12 @@ import {
   renderSuiteRows,
   TASK_STATUS_FILTER_OPTIONS,
 } from "./tasks-list-render.js";
-import { fetchActive, fetchPlans, updateRunStatus } from "../components/routine-plans.js";
+import { fetchActive, updateRunStatus } from "../components/routine-plans.js";
 import { renderRoutinePanel, wireRoutinePanel } from "./tasks-routines.js";
 
 export async function listPage(gen, query, defaultsP, opts = {}) {
   const main = getMain();
-  const fetchFresh = async () => {
-    const [, items, dailyRunsResp, plansResp] = await Promise.all([
-      defaultsP || getDefaults(),
-      api("/api/tasks?standalone=true"),
-      api("/api/daily/runs").catch((err) => {
-        if (err?.name === "AbortError") throw err;
-        return { runs: [], active: null };
-      }),
-      fetchPlans(),
-    ]);
-    return { items, dailyRunsResp, plansResp };
-  };
+  const fetchFresh = () => opts.pending || taskData(defaultsP);
   let bundle = opts.prefetched || null;
   let usedCacheSig = null;
   if (!bundle && !query && !opts.fresh && state.settings) {
@@ -124,7 +114,7 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
   const search = main.querySelector('input[type="search"]');
   const statusSel = main.querySelector("#filter-status");
   const { panel: schedPanel } = wireRoutinePanel(main, { plansResp, availTargets, liveStatus });
-  const panelBusy = () => schedPanel.hasAttribute("data-launching") || schedPanel.querySelector("form");
+  const panelBusy = () => schedPanel.hasAttribute("data-launching") || schedPanel.querySelector('[data-routine-edit][aria-expanded="true"]');
 
   function syncSelection() {
     const keys = [...state.selectedReports];

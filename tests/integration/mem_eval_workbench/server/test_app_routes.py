@@ -107,6 +107,20 @@ def test_index_shows_kit_commit_at_startup_and_revalidates_on_release(tmp_path: 
         assert assets.findall(index.text) == assets.findall(updated.text)
 
 
+def test_versioned_styles_keep_the_exact_source_order(tmp_path: Path) -> None:
+    client, cfg = _make_client(tmp_path)
+    root = cfg.resolved_frontend_dir()
+    source = (root / "index.html").read_text(encoding="utf-8")
+    paths = re.findall(r'rel="stylesheet" href="/static/([^"]+)"', source)
+    expected = b"\n".join((root / name).read_bytes() for name in paths)
+    links = re.findall(r'rel="stylesheet" href="([^"]+)"', client.get("/").text)
+    assert len(links) == 1
+    sheet = client.get(links[0])
+    assert sheet.content == expected
+    assert "immutable" in sheet.headers["cache-control"]
+    assert client.get(links[0], headers={"If-None-Match": sheet.headers["etag"]}).status_code == 304
+
+
 def test_index_without_kit_checkout_omits_version(tmp_path: Path) -> None:
     cfg = WorkbenchConfig(bench=tmp_path, sut=tmp_path, root=tmp_path, kit_root=tmp_path)
     index = TestClient(create_app(cfg)).get("/")
@@ -368,6 +382,14 @@ def test_weekly_trend_isolated_from_daily_and_merges_retries_by_week(tmp_path: P
     catalog = client.get("/api/daily-reports?period=weekly").json()
     assert len(catalog["days"]) == 4
     assert all(not row["is_formal_daily"] for d in catalog["days"] for row in d["runs"])
+    versioned = "/api/daily-reports?period=weekly&revision=true"
+    current = client.get(versioned).json()
+    revision = current.pop("trend_revision")
+    assert current == catalog
+    assert client.get(versioned).json()["trend_revision"] == revision
+    entry = root / catalog["days"][0]["runs"][0]["run_dir"] / "daily_eval_report.json"
+    entry.write_bytes(entry.read_bytes() + b"\n")
+    assert client.get(versioned).json()["trend_revision"] != revision
     weekly_doc = client.get("/api/daily/trend?period=weekly").json()
     assert [row["overall_mean_score_percent"] for row in weekly_doc["primary_rows"]] == [73, 80]
     assert weekly_doc["primary_rows"][1]["delta_mean_score_percent"] == 7

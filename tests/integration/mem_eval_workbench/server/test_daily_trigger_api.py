@@ -193,7 +193,12 @@ def test_explorer_api_routes(tmp_path: Path) -> None:
 
     assert len(client.get("/api/explorer").json()["tasks"]) == 1
     assert len(client.get(f"/api/explorer/{tid}/stores").json()["stores"]) == 1
-    assert client.get(f"/api/explorer/{tid}/questions").status_code == 200
+    index_url = f"/api/explorer/{tid}/questions"
+    catalog = client.get(index_url).raise_for_status().json()
+    compact = client.get(index_url, params={"compact": True}).raise_for_status().json()
+    assert "questions" not in compact
+    assert {**compact, "questions": compact["items"]} == catalog
+    assert client.get(index_url).json() == catalog
     assert client.get(f"/api/explorer/{tid}/{shash}/logs").json()["text"] == "explorer log\n"
     listed = client.post(
         f"/api/explorer/{tid}/{shash}/list",

@@ -1,9 +1,9 @@
 // HTML shell template, DOM binding map, and store/task loaders for Memory Inspector.
-import { api } from "../core/api.js";
+import { questionIndex } from "../components/page-data.js";
 import { readViewCache, writeViewCache } from "../core/cache.js";
 import { el, escapeHTML, notify } from "../core/dom.js";
 import { renderModeAndDiagnostics } from "./inspector-diag.js";
-import { QUESTION_PAGE_SIZE, SAMPLE_PAGE_SIZE } from "./inspector-helpers.js";
+import { QUESTION_PAGE_SIZE, RECORD_PAGE_SIZE, SAMPLE_PAGE_SIZE } from "./inspector-helpers.js";
 import { renderContextStrip, renderRail, renderRailDatasetOptions } from "./inspector-rail.js";
 import { loadRecords, renderRecordsMiddleShell } from "./inspector-records.js";
 
@@ -156,7 +156,13 @@ export async function selectStore(ctx, storeId, { wantedQuery = "", wantedUnit =
       st.activeScope = info.scope;
     }
     renderModeAndDiagnostics(ctx);
-    const qdata = await callExplorer("questions", { scope: st.activeScope }, signal);
+    // The initial records view always reads the same first page, independent of the diagnosis.
+    const questions = callExplorer("questions", { scope: st.activeScope }, signal);
+    const firstPage = !wantedTab && st.railMode === "questions"
+      ? callExplorer("list", { scope: st.activeScope, offset: 0, limit: RECORD_PAGE_SIZE }, signal)
+      : null;
+    firstPage?.catch(() => {}); // loadRecords handles failures after the questions arrive.
+    const qdata = await questions;
     if (signal.aborted || !isCurrent()) return;
     st.sampleQuestions = qdata;
     dom.badgeQ.textContent = qdata.failed_count > 0 ? `${qdata.failed_count} 错 / ${qdata.count}` : String(qdata.count);
@@ -179,13 +185,13 @@ export async function selectStore(ctx, storeId, { wantedQuery = "", wantedUnit =
       st.activeTab = "records";
       updateTabButtons();
       renderRecordsMiddleShell(ctx);
-      await loadRecords(ctx, 0, { preferredUnitId: wantedUnit });
+      await loadRecords(ctx, 0, { preferredUnitId: wantedUnit, firstPage });
     } else if (wantedTab === "records" || (!wantedQuery && !(qdata.items?.length))) {
-      switchTab("records", { resetOffset: true, autoSelectFirst: true });
+      switchTab("records", { resetOffset: true, autoSelectFirst: true, firstPage });
     } else if (st.railMode === "questions" || (qdata.items && qdata.items.length <= 1)) {
       const activeQObj = (qdata.items || []).find((x) => x.query_id === st.activeQueryId) || null;
       st.recordScopeMode = (activeQObj?.retrieved_contexts?.length || 0) > 0 ? "recalled" : "all";
-      switchTab("records", { resetOffset: true, keepQuestionOnRight: true });
+      switchTab("records", { resetOffset: true, keepQuestionOnRight: true, firstPage });
     } else {
       switchTab("questions");
     }
@@ -232,7 +238,7 @@ export async function loadTask(ctx, wantedStore, wantedHistory, wantedQuery, wan
     const entry = entryById.get(source);
     const isRunning = entry?.status === "running" || entry?.status === "queued";
     const cached = !isRunning ? readViewCache(qCacheKey) : null;
-    const data = cached ? cached.value : await api(`/api/explorer/${encodeURIComponent(source)}/questions`);
+    const data = cached ? cached.value : await questionIndex(source);
     if (!isCurrent() || dom.taskSel.value !== source) return;
     if (!cached && !isRunning) writeViewCache(qCacheKey, data);
     applyQuestionsCatalog(ctx, source, data);
@@ -285,7 +291,7 @@ function applyQuestionsCatalog(ctx, source, data) {
 // Running tasks: merge newly built samples and answered questions without resetting the current selection.
 export async function refreshLiveIndex(ctx, source) {
   const { dom, st, isCurrent } = ctx;
-  const data = await api(`/api/explorer/${encodeURIComponent(source)}/questions`);
+  const data = await questionIndex(source);
   if (!isCurrent() || dom.taskSel.value !== source) return;
   const hadQuestions = st.allQuestionsIndex.length > 0;
   applyQuestionsCatalog(ctx, source, data);

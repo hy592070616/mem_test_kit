@@ -322,3 +322,20 @@ export function summarizeMethod(prof) {
   parts.push(`Top ${prof.cutoff}`);
   return parts.join(" · ");
 }
+
+export function sampleLabel(sample) {
+  if (typeof sample === "string") return "历史题集";
+  if (sample && typeof sample === "object") {
+    if (sample.kind === "targeted") {
+      const cnt = Array.isArray(sample.query_ids) ? sample.query_ids.length : 0;
+      return cnt ? `定向复测题单（${cnt} 题）` : "定向复测题单";
+    }
+    return sample.view === "dimension" ? "自选样本 · 按测试维度" : "自选样本 · 按数据集";
+  }
+  return "默认样本";
+}
+
+export function routineSampleLabel(plan) {
+  const prefix = plan.sample?.kind === "targeted" ? "定向题单 " : "";
+  return plan.question_count ? `${prefix}${plan.question_count.toLocaleString("zh-CN")} 题` : "题量未知";
+}

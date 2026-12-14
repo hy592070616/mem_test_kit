@@ -31,7 +31,9 @@ function remember(key, entry) {
 }
 
 export function readViewCache(key, storageOverride) {
-  if (viewCache.has(key)) return remember(key, viewCache.get(key));
+  const hit = viewCache.get(key);
+  if (hit && (!hit.expires || Date.now() < hit.expires)) return remember(key, hit);
+  if (hit) viewCache.delete(key);
   if (shouldPersistCacheKey(key)) {
     const storage = getStorage(storageOverride);
     try {
@@ -45,6 +47,12 @@ export function readViewCache(key, storageOverride) {
     } catch { /* ignore corrupt or unavailable storage */ }
   }
   return null;
+}
+
+// Background reads are transient. Only foreground validation can persist a view.
+export function warmViewCache(key, value) {
+  const at = Date.now();
+  return remember(key, { value, at, sig: JSON.stringify(value), expires: at + 30000 });
 }
 
 export function writeViewCache(key, value, storageOverride) {

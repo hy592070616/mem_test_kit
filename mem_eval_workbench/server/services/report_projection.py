@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
@@ -183,6 +184,40 @@ def _read_summary(path: Path, size: int) -> Any:
             # Older reports can use null or non-object sections.
             return safe_read_json(path)
     return safe_read_json(path)
+
+
+def report_version(path: Path) -> tuple[int, int]:
+    """Return the archive cache key for a report, or zeroes when unavailable."""
+    try:
+        st = path.stat()
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return 0, 0
+
+
+def catalog_response(
+    root: Path,
+    days: list[dict[str, Any]],
+    versions: dict[str, tuple[int, int]] | None,
+    *,
+    available: bool,
+) -> dict[str, Any]:
+    """Optionally fingerprint the reports selected for this period's chart."""
+    catalog: dict[str, Any] = {
+        "available": available,
+        "reports_dir": str(root),
+        "has_trend": bool(days),
+        "days": days,
+    }
+    if versions is not None:
+        # Reuse the summary cache keys for chart metrics absent from the archive.
+        digest = hashlib.sha256()
+        for day in days:
+            for row in day["runs"]:
+                name = row["run_dir"]
+                digest.update(f"{name}:{versions[name]}\n".encode())
+        catalog["trend_revision"] = digest.hexdigest()[:24]
+    return catalog
 
 
 def read_daily_report_summary(path: Path) -> dict[str, Any] | None:

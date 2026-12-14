@@ -1,11 +1,6 @@
 import { state } from "../core/state.js";
 import { mountSampleEditor, mountTargetedPicker } from "./sample-editor.js";
 
-export function routineSampleLabel(plan) {
-  const prefix = plan.sample?.kind === "targeted" ? "定向题单 " : "";
-  return plan.question_count ? `${prefix}${plan.question_count.toLocaleString("zh-CN")} 题` : "题量未知";
-}
-
 export function mountRoutineSamples(form, plan, onChange, signal) {
   const settings = state.settings;
   const panel = form.querySelector("#routine-samples");

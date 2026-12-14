@@ -1,6 +1,7 @@
 // Table row HTML renderers and pure list helpers for Tasks & Daily Suites (#/tasks).
 import { badge, reportLink, storageLink } from "../core/dom.js";
 import {
+  sampleLabel,
   batchKindInfo,
   batchSampleLabel,
   duration,
@@ -11,7 +12,6 @@ import {
   time,
 } from "../core/format.js";
 import { hasStorage, state } from "../core/state.js";
-import { sampleLabel } from "../components/sample-editor.js";
 
 export const PAGE_SIZE_OPTIONS = [10, 20, 50];
 
