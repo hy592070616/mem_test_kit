@@ -14,6 +14,18 @@ from typing import Any
 from mem_eval_workbench.daily.telemetry_scope import telemetry_scope
 
 
+def _write_json_response(handler: BaseHTTPRequestHandler, code: int, body: bytes) -> None:
+    """Write a JSON HTTP response, ignoring client disconnects on cancelled batches."""
+    try:
+        handler.send_response(code)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+    except (BrokenPipeError, ConnectionResetError):
+        return
+
+
 @dataclass(frozen=True)
 class CachedEmbeddingProxyOptions:
     """Configuration for ``CachedEmbeddingProxy``."""
@@ -124,11 +136,7 @@ class CachedEmbeddingProxy:
                 del args
 
             def _send_json(self, code: int, body: bytes) -> None:
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                _write_json_response(self, code, body)
 
             def do_POST(self) -> None:  # noqa: N802
                 raw_len = self.headers.get("Content-Length")
