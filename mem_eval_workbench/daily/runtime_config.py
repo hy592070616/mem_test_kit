@@ -50,7 +50,7 @@ SAMPLING_PRESET_FILES: dict[str, str] = {
     "extended": "configs/sampling/multi_dataset_sampling.daily-1152.yml",
     "smoke_8": "configs/sampling/sampling.yml",
     "mini": "configs/sampling/sampling.yml",
-    "daily": "configs/sampling/multi_dataset_sampling.daily.yml",
+    "daily": "configs/sampling/multi_dataset_sampling.daily-422.yml",
     "one": "configs/sampling/multi_dataset_sampling.console-one.yml",
     "full": "configs/sampling/multi_dataset_sampling.daily-1174.yml",
 }

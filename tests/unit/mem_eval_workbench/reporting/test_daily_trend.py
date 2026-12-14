@@ -303,7 +303,7 @@ def test_unified_theme_helpers_and_all_four_html_reports(tmp_path: Path) -> None
     assert ':root[data-theme="dark"]' in REPORT_THEME_CSS
     assert ".warn-banner{" in REPORT_THEME_CSS
     assert "\n.warn{" not in REPORT_THEME_CSS
-    assert "--surface-open:#2a1e16;" in REPORT_THEME_CSS
+    assert "--surface-open:rgba(224,122,82,.08);" in REPORT_THEME_CSS
     assert "t!=='dark'&&t!=='light'" in THEME_INIT_SCRIPT
 
     topbar = render_topbar_html(

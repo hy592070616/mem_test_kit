@@ -172,6 +172,28 @@ export function mountTargetedPicker(panel, settings, initialIds, onChange) {
   return { ids: () => [...selected], setIds };
 }
 
+export function renderLocomoOverview(preset, familyLabels = {}) {
+  if (!preset) return "";
+  const total = Number(preset.count) || 0;
+  const dims = [];
+  for (const row of Object.values(preset.quotas || {})) {
+    for (const [dim, rawCount] of Object.entries(row || {})) {
+      const count = Number(rawCount) || 0;
+      if (count > 0) dims.push({ dim, label: familyLabels[dim] || dim, count });
+    }
+  }
+  const cards = dims
+    .map(({ label, count }) => {
+      const share = total > 0 ? `${((100 * count) / total).toFixed(1)}%` : "—";
+      return `<div class="sample-locomo-card"><strong>${escapeHTML(label)}</strong><div class="sample-locomo-stat"><span>${count} 题</span><small>${share}</small></div></div>`;
+    })
+    .join("");
+  return `<div class="sample-locomo-head">
+      <div class="sample-locomo-title"><strong>LoCoMo Refined 全量题集</strong><span class="sample-locomo-meta">10 段完整对话 · ${dims.length} 个测试维度 · 共 ${total} 题 · 与周例行同源，可复用周评缓存</span></div>
+      <span class="sample-locomo-note">本次为自定义评测，不计入周评趋势</span>
+    </div>${cards ? `<div class="sample-locomo-grid">${cards}</div>` : ""}`;
+}
+
 export function mountSampleEditor(
   panel,
   settings,
@@ -225,7 +247,7 @@ export function mountSampleEditor(
           .join("")}
         <button type="button" data-all="true">全选</button><button type="button" data-all="false">清空</button></div>
     </div>
-    <p class="sample-locomo" hidden>使用 LoCoMo Refined 全量题集，包含 10 段完整对话。本次为自定义评测，不计入周评。</p>
+    <div class="sample-locomo" hidden>${renderLocomoOverview(presets[locomo], settings.family_labels)}</div>
     <div class="sample-list"></div>`;
   const list = panel.querySelector(".sample-list");
   const actions = panel.querySelector(".sample-actions");
