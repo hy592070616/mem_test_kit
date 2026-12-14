@@ -344,6 +344,8 @@ def _resolve_batch_status(is_active: bool, targets: list[dict[str, Any]], comple
         return "running"
     if targets and completed == len(targets):
         return "succeeded"
+    if any(t.get("status") in {"interrupted", "stopped"} for t in targets):
+        return "interrupted"
     if any(t.get("status") in {"time_boxed", "skipped_time_boxed"} for t in targets):
         return "time_boxed"
     if completed > 0:

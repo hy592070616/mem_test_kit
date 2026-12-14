@@ -181,17 +181,18 @@ def finalize_stale_run_status(
     raw_state = str(doc.get("state") or "").strip().lower()
     if raw_state not in {"", "running", "preflight"}:
         return
-    terminal = "interrupted" if status in {"interrupted", "time_boxed"} else "failed"
+    terminal = status if status in {"interrupted", "time_boxed"} else "failed"
     doc["state"] = terminal
     doc["completion_reason"] = terminal
     doc["updated_at"] = datetime.now(SHANGHAI_TZ).isoformat(timespec="seconds")
     doc["elapsed_seconds"] = round(max(0.0, float(elapsed_seconds)), 2)
     if not doc.get("note"):
-        doc["note"] = (
-            "评测进程已中断；保留本次运行产物。"
-            if terminal == "interrupted"
-            else str(error or "评测执行失败。")
-        )
+        if terminal == "interrupted":
+            doc["note"] = "评测进程已中断；保留本次运行产物。"
+        elif terminal == "time_boxed":
+            doc["note"] = "达到时间上限已收口；保留本次运行产物。"
+        else:
+            doc["note"] = str(error or "评测执行失败。")
     try:
         atomic_write_json(status_path, doc, mode=0o644)
     except OSError:
