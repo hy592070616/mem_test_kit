@@ -4,6 +4,7 @@ import { readViewCache, writeViewCache } from "../core/cache.js";
 import { cacheSwitch, header, notify } from "../core/dom.js";
 import { cacheHelp, cacheLabels, cacheSize, escapeHTML } from "../core/format.js";
 import { getMain, state } from "../core/state.js";
+import { cacheData } from "../components/page-data.js";
 import { mountEnvironmentOpsPanels } from "./ops-page.js";
 
 function renderEnvTables(catalog) {
@@ -34,7 +35,7 @@ function renderEnvTables(catalog) {
   return { pythons, backendsHtml };
 }
 
-export async function environmentPage(gen, defaultsP) {
+export async function environmentPage(gen, defaultsP, pending = {}) {
   const main = getMain();
   const settings = state.settings || await defaultsP;
   if (gen !== state.generation) return;
@@ -85,12 +86,12 @@ export async function environmentPage(gen, defaultsP) {
   const cachedEnvCache = readViewCache("env-cache")?.value;
   if (cachedEnvCache) applyCache(cachedEnvCache.policy, cachedEnvCache.usage);
 
-  async function loadCache(showBusy = true) {
+  async function loadCache(showBusy = true, request = cacheData()) {
     if (showBusy) {
       refresh.disabled = true;
       panel.querySelectorAll("input").forEach((input) => { input.disabled = true; });
     }
-    const [policy, usage] = await Promise.allSettled([api("/api/cache-defaults"), api("/api/cache-usage")]);
+    const [policy, usage] = await request;
     if (!panel.isConnected || gen !== state.generation) return;
     const pOk = policy.status === "fulfilled";
     const uOk = usage.status === "fulfilled";
@@ -121,7 +122,7 @@ export async function environmentPage(gen, defaultsP) {
 
   const envGrid = main.querySelector(".env-panels");
   const bgJobs = [
-    loadCache(!cachedEnvCache),
+    loadCache(!cachedEnvCache, pending.cache),
     defaultsP
       .then((fresh) => {
         if (!fresh || gen !== state.generation || !panel.isConnected) return;
@@ -134,7 +135,7 @@ export async function environmentPage(gen, defaultsP) {
         }
       })
       .catch(() => {}),
-    mountEnvironmentOpsPanels(envGrid),
+    mountEnvironmentOpsPanels(envGrid, pending.ops),
   ];
   if (!cachedEnvCache) await Promise.allSettled(bgJobs);
 }

@@ -4,7 +4,7 @@ import { api, getDefaults } from "../core/api.js";
 import { peekTaskCache, readViewCache, writeViewCache } from "../core/cache.js";
 import { applyProgressWidths, badge, btn, header, metric, notify, reportUrl } from "../core/dom.js";
 import {
-  backendModeLabels, batchKindInfo, cacheLabels, cacheScopeLabels, countRate,
+  sampleLabel, backendModeLabels, batchKindInfo, cacheLabels, cacheScopeLabels, countRate,
   duration, escapeHTML, formatSutSourceSummary, percent, shortRepoLabel,
   sourceLabel, statusLabels, time,
 } from "../core/format.js";
@@ -12,7 +12,6 @@ import {
   clearScheduledPoll, getMain, hasStorage, scheduleVisiblePoll,
   startLiveClockTicker, state, stopLiveClockTicker, subjectLabel, subjectOf, triggerRoute,
 } from "../core/state.js";
-import { sampleLabel } from "../components/sample-editor.js";
 import { renderDailyLiveBar } from "./daily-live.js";
 
 export async function taskDetailPage(id, gen, defaultsP, opts = {}) {

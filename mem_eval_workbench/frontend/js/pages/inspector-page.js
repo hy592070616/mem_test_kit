@@ -17,19 +17,20 @@ import { inspectorShellHtml, loadTask, queryInspectorDom, refreshLiveIndex, sele
 const LIVE_POLL_MS = 15000;
 const isActiveTask = (entry) => entry?.status === "running" || entry?.status === "queued";
 
-export async function storagePage(gen, query) {
+export async function storagePage(gen, query, pending) {
   const main = getMain();
   const isCurrent = () => gen === state.generation;
   const requested = new URLSearchParams(query).get("task");
   const cached = readViewCache("explorer-catalog");
   const entries = cached ? buildTaskEntries(cached.value) : [];
   const cachedCat = entries.length && (!requested || entries.some(t => t.id === requested)) ? cached : null;
-  const catalog = cachedCat ? cachedCat.value : await api("/api/explorer");
+  const freshCatalog = pending || api("/api/explorer");
+  const catalog = cachedCat ? cachedCat.value : await freshCatalog;
   if (!isCurrent()) return;
   if (!cachedCat) writeViewCache("explorer-catalog", catalog);
   else {
-    api("/api/explorer")
-      .then((fresh) => writeViewCache("explorer-catalog", fresh))
+    freshCatalog
+      .then((fresh) => { if (isCurrent()) writeViewCache("explorer-catalog", fresh); })
       .catch(() => {});
   }
 
@@ -197,9 +198,9 @@ export async function storagePage(gen, query) {
       if (optsTab.keepQuestionOnRight && st.sampleQuestions?.items?.length) {
         st.rightUnitContext = null;
         renderQuestionsRight();
-        loadRecords(ctx, optsTab.resetOffset ? 0 : st.recordOffset, { autoSelectFirst: false, preserveRight: true });
+        loadRecords(ctx, optsTab.resetOffset ? 0 : st.recordOffset, { autoSelectFirst: false, preserveRight: true, firstPage: optsTab.firstPage });
       } else {
-        loadRecords(ctx, optsTab.resetOffset ? 0 : st.recordOffset, { autoSelectFirst: Boolean(optsTab.autoSelectFirst) });
+        loadRecords(ctx, optsTab.resetOffset ? 0 : st.recordOffset, { autoSelectFirst: Boolean(optsTab.autoSelectFirst), firstPage: optsTab.firstPage });
       }
     } else if (st.activeTab === "logs") {
       readLogs(ctx, st.logPageData ? "after" : undefined);

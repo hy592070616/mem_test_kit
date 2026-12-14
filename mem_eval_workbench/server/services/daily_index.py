@@ -14,7 +14,7 @@ from mem_eval_workbench.daily.routine_origin import PLAN_WEEKLY, batch_kind, bat
 from mem_eval_workbench.reporting.migrations import is_report_official_main, is_smoke_run
 from mem_eval_workbench.reporting.trend import build_period_trend
 from mem_eval_workbench.reporting.trend_order import config_sort_key
-from mem_eval_workbench.server.services import daily_live
+from mem_eval_workbench.server.services import daily_live, report_projection
 from mem_eval_workbench.server.services.report_projection import read_daily_report_summary
 
 DATE_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2}-\d{2})?$")
@@ -30,14 +30,6 @@ def is_smoke_or_mini_run(run_name: str, selection_key: str = "", planned: Any = 
             planned_questions=planned,
         )
     )
-
-
-def _stat_sig(path: Path) -> tuple[int, int]:
-    try:
-        st = path.stat()
-        return st.st_mtime_ns, st.st_size
-    except OSError:
-        return 0, 0
 
 
 @lru_cache(maxsize=2048)
@@ -134,7 +126,9 @@ def _batch_suite_non_official(doc: Mapping[str, Any]) -> bool:
     )
 
 
-def _batch_report_entries(day_dir: Path) -> list[dict[str, Any]]:
+def _batch_report_entries(
+    day_dir: Path, versions: dict[str, tuple[int, int]] | None
+) -> list[dict[str, Any]]:
     raw_entries: list[dict[str, Any]] = []
     for sub in sorted(day_dir.iterdir(), key=lambda p: p.name):
         if not sub.is_dir() or not RUN_NAME_RE.fullmatch(sub.name):
@@ -142,13 +136,15 @@ def _batch_report_entries(day_dir: Path) -> list[dict[str, Any]]:
         jpath = sub / "daily_eval_report.json"
         if sub.is_symlink() or jpath.is_symlink():
             continue
-        mtime_ns, size = _stat_sig(jpath)
+        mtime_ns, size = report_projection.report_version(jpath)
         if size == 0:
             continue
         cached = _parse_report_entry(str(jpath), day_dir.name, sub.name, mtime_ns, size)
         if cached is None:
             continue
         entry = dict(cached)
+        if versions is not None:
+            versions[entry["run_dir"]] = (mtime_ns, size)
         entry["has_html"] = (sub / "daily_eval_report.html").is_file()
         raw_entries.append(entry)
     return raw_entries
@@ -160,11 +156,13 @@ def daily_reports_catalog(
     official_only: bool = False,
     weekly_only: bool = False,
     task_root: Path | None = None,
+    include_revision: bool = False,
 ) -> dict[str, Any]:
     """Scan ``reports_dir`` and return structured daily report days and runs."""
     root = Path(reports_dir).resolve()
+    versions: dict[str, tuple[int, int]] | None = {} if include_revision else None
     if not root.is_dir():
-        return {"available": False, "reports_dir": str(root), "has_trend": False, "days": []}
+        return report_projection.catalog_response(root, [], versions, available=False)
     non_official = _profile_suite_batch_ids(task_root)
     days: list[dict[str, Any]] = []
     for day_dir in sorted(root.iterdir(), key=lambda p: p.name, reverse=True):
@@ -179,7 +177,7 @@ def daily_reports_catalog(
         excluded = day_dir.name in non_official or _batch_suite_non_official(meta)
         if official_only and not weekly_only and excluded:
             continue
-        raw_entries = _batch_report_entries(day_dir)
+        raw_entries = _batch_report_entries(day_dir, versions)
         if not raw_entries:
             continue
         agent_entries = [e for e in raw_entries if e.get("subject_id") == "agent_memory"]
@@ -205,7 +203,7 @@ def daily_reports_catalog(
                     "runs": runs,
                 }
             )
-    return {"available": True, "reports_dir": str(root), "has_trend": bool(days), "days": days}
+    return report_projection.catalog_response(root, days, versions, available=True)
 
 
 def period_trend(root: Path, task_root: Path, *, weekly: bool) -> dict[str, Any]:

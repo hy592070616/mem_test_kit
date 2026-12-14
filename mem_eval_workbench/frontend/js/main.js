@@ -1,7 +1,10 @@
 // Web Workbench native ES Module entrypoint: hydrates session defaults, mounts theme toggle, and starts hash router.
+import {
+  cacheData, explorerCatalog, opsData, profileData, reportCatalog, taskData, warmMenus,
+} from "./components/page-data.js";
 import { applyInstanceBadge, getDefaults } from "./core/api.js";
 import { hydrateDefaultsFromSession } from "./core/cache.js";
-import { initThemeToggle } from "./core/dom.js";
+import { initThemeToggle, preloadModules } from "./core/dom.js";
 import { createRouter } from "./core/router.js";
 import { state } from "./core/state.js";
 
@@ -19,13 +22,24 @@ const PREFETCH_MODULES = [
   "./pages/environments-page.js",
 ];
 
-function preloadModules(modules) {
-  for (const rel of modules) {
-    const link = document.createElement("link");
-    link.rel = "modulepreload";
-    link.href = new URL(rel, import.meta.url).href;
-    document.head.appendChild(link);
-  }
+// modulepreload need not recurse into a page's imports. Also start these on
+// direct links and quick clicks that arrive before the first idle callback.
+const MENU_DEPENDENCIES = {
+  configs: ["./pages/profiles-models.js", "./pages/profiles-systems.js"],
+  environments: ["./pages/ops-page.js"],
+  daily: ["./components/trend-frame.js"],
+  storage: [
+    "./pages/inspector-diag.js", "./pages/inspector-helpers.js", "./pages/inspector-questions.js",
+    "./pages/inspector-rail.js", "./pages/inspector-records.js", "./pages/inspector-render.js",
+    "./pages/inspector-shell.js",
+  ],
+};
+
+// The request may reject before import() resolves, including on a quick route change.
+// The view still receives the original promise and handles the error as usual.
+function alongsideImport(request) {
+  request?.catch(() => {});
+  return request;
 }
 
 async function bootstrap() {
@@ -39,10 +53,9 @@ async function bootstrap() {
 
   const handlers = {
     tasks: async ({ gen, query, defaultsP, opts }) => {
-      // Start both rendering dependencies alongside the entry module on a direct visit.
-      if (gen === 1) preloadModules(["./pages/tasks-list-render.js", "./pages/tasks-routines.js"]);
+      const pending = !opts.prefetched && alongsideImport(taskData(defaultsP));
       const { listPage } = await import("./pages/tasks-list.js");
-      return listPage(gen, query, defaultsP, opts);
+      if (gen === state.generation) return listPage(gen, query, defaultsP, { ...opts, pending });
     },
     launch: async ({ gen, query, defaultsP }) => {
       const params = new URLSearchParams(query);
@@ -64,13 +77,12 @@ async function bootstrap() {
       const { taskDetailPage } = await import("./pages/tasks-detail.js");
       return taskDetailPage(id, gen, defaultsP, opts);
     },
-    configs: async ({ gen, query, defaultsP, opts }) => {
-      const { profilesPage } = await import("./pages/profiles-workbench.js");
-      return profilesPage(gen, query, defaultsP, opts);
-    },
+    configs: ctx => handlers.profiles(ctx),
     profiles: async ({ gen, query, defaultsP, opts }) => {
+      preloadModules(MENU_DEPENDENCIES.configs, import.meta.url);
+      const pending = !opts.prefetched && alongsideImport(profileData(defaultsP));
       const { profilesPage } = await import("./pages/profiles-workbench.js");
-      return profilesPage(gen, query, defaultsP, opts);
+      if (gen === state.generation) return profilesPage(gen, query, defaultsP, { ...opts, pending });
     },
     "profile-new": async ({ gen, id, query, defaultsP }) => {
       const { profileEditorPage } = await import("./components/profile-editor.js");
@@ -89,23 +101,33 @@ async function bootstrap() {
       return profileDiffPage(gen, new URLSearchParams(query || ""));
     },
     environments: async ({ gen, defaultsP }) => {
+      preloadModules(MENU_DEPENDENCIES.environments, import.meta.url);
+      const pending = { cache: cacheData(), ops: opsData() };
       const { environmentPage } = await import("./pages/environments-page.js");
-      return environmentPage(gen, defaultsP);
+      if (gen === state.generation) return environmentPage(gen, defaultsP, pending);
     },
     storage: async ({ gen, query }) => {
+      preloadModules(MENU_DEPENDENCIES.storage, import.meta.url);
+      const pending = alongsideImport(explorerCatalog());
       const { storagePage } = await import("./pages/inspector-page.js");
-      return storagePage(gen, query);
+      if (gen === state.generation) return storagePage(gen, query, pending);
     },
     daily: async ({ gen, query, opts }) => {
+      preloadModules(MENU_DEPENDENCIES.daily, import.meta.url);
+      const period = new URLSearchParams(query).get("period") === "weekly" ? "weekly" : "daily";
+      const pending = !opts.prefetched && alongsideImport(reportCatalog(period));
       const { dailyPage } = await import("./pages/daily-overview.js");
-      return dailyPage(gen, query, opts);
+      if (gen === state.generation) return dailyPage(gen, query, { ...opts, pending });
     },
   };
 
   const router = createRouter({ handlers, getDefaults });
   await router.start();
   const onIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1500));
-  if (!navigator.connection?.saveData) onIdle(() => preloadModules(PREFETCH_MODULES));
+  if (!navigator.connection?.saveData) onIdle(() => {
+    preloadModules([...PREFETCH_MODULES, ...Object.values(MENU_DEPENDENCIES).flat()], import.meta.url, "low");
+    if (state.generation === 1 && state.renderedRouteKey === "tasks/") warmMenus();
+  });
 }
 
 bootstrap();

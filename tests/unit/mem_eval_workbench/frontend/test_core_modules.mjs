@@ -15,6 +15,7 @@ import {
   SESSION_CACHE_PREFIX,
   shouldPersistCacheKey,
   viewCache,
+  warmViewCache,
   writeViewCache,
 } from "../../../../mem_eval_workbench/frontend/js/core/cache.js";
 import {
@@ -32,6 +33,7 @@ import {
   formatClockDuration,
   formatElapsedSeconds,
   percent,
+  sampleLabel,
   sourceLabel,
   sourceTag,
 } from "../../../../mem_eval_workbench/frontend/js/core/format.js";
@@ -39,9 +41,6 @@ import {
   parseHashRoute,
   resolveNavSection,
 } from "../../../../mem_eval_workbench/frontend/js/core/router.js";
-import {
-  sampleLabel,
-} from "../../../../mem_eval_workbench/frontend/js/components/sample-editor.js";
 import { state } from "../../../../mem_eval_workbench/frontend/js/core/state.js";
 import {
   filterStandaloneTasks,
@@ -118,6 +117,24 @@ test("dom helpers escape XSS payloads and build unified diff URLs", () => {
     "/task-vs-daily-diff/t9/2026-05-01/runA/task-base",
   );
   assert.equal(buildUnifiedDiffUrl("invalid", "task:t1"), "");
+});
+
+test("speculative views expire, respect invalidation and become durable only on validation", () => {
+  const storage = createMockStorage();
+  const key = "profiles";
+  const entry = warmViewCache(key, { plans: [] });
+  assert.equal(readViewCache(key, storage), entry);
+  assert.equal(entry.expires - entry.at, 30000);
+  entry.expires = Date.now() - 1;
+  assert.equal(readViewCache(key, storage), null);
+  warmViewCache(key, { plans: [] });
+  invalidateViewCache(key, storage);
+  assert.equal(readViewCache(key, storage), null);
+  warmViewCache(key, { plans: [] });
+  writeViewCache(key, { plans: ["daily"] }, storage);
+  viewCache.clear();
+  assert.deepEqual(readViewCache(key, storage).value.plans, ["daily"]);
+  invalidateViewCache(key, storage);
 });
 
 test("cache supports stale-while-revalidate persistence, prefix invalidation, and task peek", () => {

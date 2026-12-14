@@ -3,18 +3,6 @@ import { api } from "../core/api.js";
 import { escapeHTML } from "../core/format.js";
 import { state } from "../core/state.js";
 
-export function sampleLabel(sample) {
-  if (typeof sample === "string") return "历史题集";
-  if (sample && typeof sample === "object") {
-    if (sample.kind === "targeted") {
-      const cnt = Array.isArray(sample.query_ids) ? sample.query_ids.length : 0;
-      return cnt ? `定向复测题单（${cnt} 题）` : "定向复测题单";
-    }
-    return sample.view === "dimension" ? "自选样本 · 按测试维度" : "自选样本 · 按数据集";
-  }
-  return "默认样本";
-}
-
 export function parseTargetedIds(text) {
   return [...new Set(String(text || "").split(/[\s,，;；、|]+/u).filter(Boolean))];
 }

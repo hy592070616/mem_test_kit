@@ -1,4 +1,5 @@
 // Operations panels (Static SUT Schema, daily_prune cleanup, Regression Gate Webhook) for #/environments.
+import { opsData } from "../components/page-data.js";
 import { api } from "../core/api.js";
 import { readViewCache, writeViewCache } from "../core/cache.js";
 import { notify } from "../core/dom.js";
@@ -12,17 +13,14 @@ const DEFAULT_ALERT_POLICY = {
   notify_on_judge_change: true,
 };
 
-export async function mountEnvironmentOpsPanels(envGrid) {
+export async function mountEnvironmentOpsPanels(envGrid, request = opsData()) {
   if (!envGrid) return;
   const host = document.createElement("div");
   host.className = "env-ops-grid";
   envGrid.appendChild(host);
 
   const fetchOps = async () => {
-    const [schemaRes, alertRes] = await Promise.allSettled([
-      api("/api/sut-schema"),
-      api("/api/alerts/policy"),
-    ]);
+    const [schemaRes, alertRes] = await request;
     return {
       sc: schemaRes.status === "fulfilled" ? schemaRes.value : null,
       ap: alertRes.status === "fulfilled" ? alertRes.value : DEFAULT_ALERT_POLICY,

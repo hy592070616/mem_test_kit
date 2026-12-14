@@ -195,6 +195,7 @@ test("the daily editor restores the saved LoCoMo switch with other sources", asy
   const edit = page.locator('[data-routine-edit="daily"]');
   await edit.click();
   const panel = page.locator("#routine-samples");
+  await panel.waitFor();
   assert.equal(await panel.getByRole("button", {name: /LoCoMo/}).count(), 0);
   const size = panel.getByRole("combobox", {name: "LoCoMo Refined 题量"});
   await size.selectOption("1382");
@@ -266,6 +267,7 @@ test("unsaved edits never override the persisted plan, including after a failed 
   const summary = page.locator('[data-plan="daily"] .routine-description');
   const original = await summary.textContent();
   const code = panel.locator(".routine-code");
+  await code.waitFor();
   assert.equal(await code.locator(".routine-code-row").count(), 4);
   assert.equal(await code.locator("button, input[type=checkbox]").count(), 0);
   const field = name => code.locator(`input[name="${name}"]`);
@@ -339,6 +341,7 @@ test("a migrated 422-question plan only expands to 1152 after saving both partia
   const row = page.locator('[data-plan="daily"]');
   const sample = row.locator("#routine-samples");
   const summary = row.locator(".routine-description");
+  await sample.waitFor();
   assert.equal(await sample.locator(".is-partial").count(), 2);
   const size = sample.getByRole("combobox", {name: "LoCoMo Refined 题量"});
   assert.equal(await size.locator("option:checked").textContent(), "已选 60 题");

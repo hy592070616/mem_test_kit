@@ -60,6 +60,7 @@ export async function api(path, data, opts = {}) {
           headers: { ...headers, "Content-Type": "application/json" },
           body: JSON.stringify(data),
         };
+  if (opts.priority) fetchOpts.priority = opts.priority;
   if (data === undefined && opts.signal !== null) {
     const sig = opts.signal || state.routeAbort?.signal;
     if (sig) fetchOpts.signal = sig;

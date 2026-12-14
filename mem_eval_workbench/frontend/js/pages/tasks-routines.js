@@ -1,11 +1,9 @@
 // Compact routine rows below the task table. Only the selected editor is mounted.
 import { api } from "../core/api.js";
-import { confirmModal, notify } from "../core/dom.js";
-import { escapeHTML } from "../core/format.js";
+import { confirmModal, notify, preloadModules } from "../core/dom.js";
+import { escapeHTML, routineSampleLabel } from "../core/format.js";
 import { state, triggerRoute } from "../core/state.js";
-import { bindEditor, editorHtml } from "../components/routine-editor.js";
 import { fetchActive, runStatusHtml, updateRunStatus } from "../components/routine-plans.js";
-import { routineSampleLabel } from "../components/routine-samples.js";
 
 const clock = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", hourCycle: "h23", year: "numeric", month: "2-digit",
@@ -90,6 +88,18 @@ export function wireRoutinePanel(main, { plansResp, availTargets, liveStatus }) 
     const signal = AbortSignal.any([abort.signal, state.routeAbort.signal]);
     opener.setAttribute("aria-expanded", "true");
     opener.textContent = "收起";
+    let editor;
+    try {
+      preloadModules(["../components/routine-samples.js", "../components/sample-editor.js"], import.meta.url);
+      editor = await import("../components/routine-editor.js");
+    } catch (error) {
+      if (signal.aborted || !panel.isConnected) return;
+      close();
+      notify(error.message);
+      return;
+    }
+    if (signal.aborted || !panel.isConnected) return;
+    const { bindEditor, editorHtml } = editor;
     slot.hidden = false;
     slot.innerHTML = editorHtml({ availTargets });
     const openEditor = bindEditor(slot, {

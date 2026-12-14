@@ -33,6 +33,8 @@ bash scripts/check.sh --full
 uv run --offline pytest tests/unit/mem_eval_gateway
 ```
 
+工作台导航基准需要本机 Chrome 和 Playwright。在根目录执行 `npm ci --prefix tests/e2e/mem_eval_workbench` 后运行 `PERF_MS=400 ROUNDS=3 node tests/e2e/mem_eval_workbench/benchmark_navigation.cjs`。请求在本机拦截，使用独立浏览器上下文、固定数据和每请求延迟。默认首屏后等待两倍延迟加 300 毫秒，设置 `PERF_IDLE_MS=0` 可测立即切页。用 `SOURCE_ROOT` 指向对照源码目录，比较各页可见文本摘要和耗时中位数。
+
 依赖真实 Agent Memory SDK 的用例用 `@pytest.mark.jiuwen` 标记，整模块可用 `pytestmark = pytest.mark.jiuwen`。把 SDK 导入放在测试函数内，确保无 SDK 时仍能收集所有用例。基础 CI 选择 `not jiuwen`，独立兼容性任务选择 `jiuwen`，两个分组共同覆盖单元和集成测试。CI 的任一分组缺少结果、失败或跳过都会报错。
 
 Linux-only nightly launcher 测试在非 Linux 主机上可跳过；不要用 skip 掩盖跨模块回归。

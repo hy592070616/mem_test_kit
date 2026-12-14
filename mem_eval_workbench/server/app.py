@@ -79,6 +79,27 @@ def _workbench_version(commit: str) -> str:
     return f'<code class="workbench-version" title="工作台版本 {commit}">{commit[:8]}</code>'
 
 
+_STYLESHEET = re.compile(r'<link rel="stylesheet" href="/static/(styles/[\w.-]+\.css)" />')
+
+
+def _combine_stylesheets(html: str, files: dict[str, tuple[bytes, str, str]]) -> str:
+    """Coalesce adjacent plain links in document order, preserving the CSS base URL."""
+    links = list(_STYLESHEET.finditer(html))
+    if len(links) < 2 or any(link[1] not in files for link in links):
+        return html
+    start, end = links[0].start(), links[-1].end()
+    if _STYLESHEET.sub("", html[start:end]).strip():
+        return html
+    sheets = [files[link[1]][0] for link in links]
+    if any(re.search(rb"@(?:charset|import|namespace)\b", css, re.I) for css in sheets):
+        return html
+    content = b"\n".join(sheets)
+    digest = hashlib.sha256(content).hexdigest()[:16]
+    name = f"styles/workbench-{digest}.css"
+    files[name] = (content, _STATIC_MIME_MAP[".css"], f'W/"{digest}"')
+    return html[:start] + f'<link rel="stylesheet" href="/static/{name}" />' + html[end:]
+
+
 def _build_frontend_snapshot(frontend_dir: Path, commit: str) -> _FrontendAssetSnapshot:
     root = frontend_dir.resolve()
     version_hash = hashlib.sha256()
@@ -104,6 +125,7 @@ def _build_frontend_snapshot(frontend_dir: Path, commit: str) -> _FrontendAssetS
         html = raw_index.decode("utf-8").replace(
             "<!-- workbench-version -->", _workbench_version(commit)
         )
+        html = _combine_stylesheets(html, files)
         stamped = _ASSET_HREF_RE.sub(
             rf"\1/static/v/{version}/\2\3",
             html,

@@ -20,6 +20,8 @@
 - 计划、手动批次和对比实验共用启动锁。日评和周评共用选题校验，各自保存选题。周评默认选择 LoCoMo Refined 全量，修改题集后仍按周评归档，保持 `is_official_main=false`。
 - 报告目录、趋势 API 和趋势文件支持 `period=daily|weekly`。指定周期时使用该计划的报告摘要实时构建，周评含定时与补跑，排除对比实验和冒烟批次。
 - 趋势图与归档共享按文件版本缓存的摘要，大报告只解析摘要需要的字段。记忆检视优先读取历史快照头部，缺少计数或布局不匹配时从完整 JSON 提取元数据。详情接口仍需校验任务和 scope。
+- 指定周期且带 `revision=true` 的报告目录返回 `trend_revision`，由入选报告的文件版本计算。记忆检视任务题目索引带 `compact=true` 时省略与 `items` 重复的 `questions` 数组。两个接口的默认返回结构保持不变。
+- 服务启动时在内存快照中按源码顺序合并入口连续引用的普通同目录样式表，保留原始文件与相对 URL。合并资源沿用版本化静态路径、ETag 和不可变缓存。
 
 - 禁止硬编码真实生产主机 IP 或明文 API Key；默认模型端点为 `https://llm.example.invalid/v1` 或来自 `API_BASE`。
 - 禁止使用 `sys.path.insert` / `spec_from_file_location` 或全局 `ContextVar` 注入后端工厂。
