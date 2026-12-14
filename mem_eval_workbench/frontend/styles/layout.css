@@ -33,10 +33,13 @@ main[aria-busy="true"]::before {
   0% { background-position: -40% 0; }
   100% { background-position: 140% 0; }
 }
+.brand-group,
 .brand {
   display: flex;
   align-items: center;
   gap: 9px;
+}
+.brand {
   color: var(--ink);
   font-size: 0.96rem;
   font-weight: 680;
@@ -57,6 +60,12 @@ main[aria-busy="true"]::before {
   font-size: 0.82rem;
   color: var(--muted);
   font-weight: 500;
+}
+.workbench-version {
+  font-size: 0.75rem;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  user-select: all;
 }
 .mast-right {
   margin-left: auto;
@@ -289,12 +298,14 @@ main {
     justify-content: flex-start;
   }
 }
-@media (min-width: 661px) and (max-width: 1000px) {
+@media (min-width: 661px) and (max-width: 1080px) {
   .mast { gap: 10px; }
-  .mast .brand span { display: none; }
   .mast nav { min-width: 0; overflow-x: auto; }
   .mast nav a { padding-inline: 8px; }
   main { padding-inline: var(--gutter); }
+}
+@media (min-width: 661px) and (max-width: 1000px) {
+  .brand span { display: none; }
 }
 @media (max-width: 900px) {
   main { padding: 24px 18px; }
@@ -323,6 +334,11 @@ main {
   .head small { font-size: 0.81rem; }
   .tasks-panel-head,
   .tasks-panel-head .kind-pills { flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .brand-group { flex-direction: column; align-items: flex-start; gap: 0; }
+  .brand span { display: none; }
+  .workbench-version { margin-left: 28px; }
 }
 @media (max-width: 460px) {
   .mast nav .nav-ico { display: none; }

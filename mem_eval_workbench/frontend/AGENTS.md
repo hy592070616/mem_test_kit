@@ -8,7 +8,7 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `index.html` | 主工作台入口（分层 CSS + `<script type="module" src="/static/js/main.js">`，零内联脚本） |
+| `index.html` | 主工作台入口（分层 CSS + `<script type="module" src="/static/js/main.js">`，零内联脚本）。页头由服务端填入启动时工作台仓库的 8 位短提交 ID，悬停可见完整 ID，无 Git 版本时隐藏。 |
 | `styles/` | 分层样式：`tokens`、`base`、`layout`、`components*`、`pages-*`、`canvas`、`responsive`（每文件 `<= 380` 行） |
 | `js/main.js` | 应用启动、主题切换初始化与 Hash 路由装配 |
 | `js/core/` | 无副作用基础设施：`format`、`dom`、`refresh`、`cache`、`state`、`api`、`router` |

@@ -36,6 +36,7 @@ from mem_eval_workbench.server.routes import (
 from mem_eval_workbench.server.routes.deps import WorkbenchState, etag_response, get_workbench
 from mem_eval_workbench.server.services import (
     daily_trigger_service,
+    environment_service,
     routine_plans,
     task_service,
 )
@@ -74,7 +75,19 @@ class _FrontendAssetSnapshot:
     files: dict[str, tuple[bytes, str, str]]
 
 
-def _build_frontend_snapshot(frontend_dir: Path) -> _FrontendAssetSnapshot:
+def _workbench_version(kit_root: Path) -> str:
+    """Render the running kit's Git revision once, independently of the SUT checkout."""
+    try:
+        commit = environment_service.checkout_revision(kit_root)
+    except OSError as exc:
+        logger.warning("无法读取工作台版本：%s", exc)
+        return ""
+    if not commit or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+        return ""
+    return f'<code class="workbench-version" title="工作台版本 {commit}">{commit[:8]}</code>'
+
+
+def _build_frontend_snapshot(frontend_dir: Path, kit_root: Path) -> _FrontendAssetSnapshot:
     root = frontend_dir.resolve()
     version_hash = hashlib.sha256()
     files: dict[str, tuple[bytes, str, str]] = {}
@@ -96,9 +109,12 @@ def _build_frontend_snapshot(frontend_dir: Path) -> _FrontendAssetSnapshot:
     version = version_hash.hexdigest()[:12] if hashed_count else "0"
     raw_index = files.get("index.html", (b"", "", ""))[0]
     if raw_index:
+        html = raw_index.decode("utf-8").replace(
+            "<!-- workbench-version -->", _workbench_version(kit_root)
+        )
         stamped = _ASSET_HREF_RE.sub(
             rf"\1/static/v/{version}/\2\3",
-            raw_index.decode("utf-8"),
+            html,
         ).encode("utf-8")
         index_etag = f'W/"{hashlib.sha256(stamped).hexdigest()[:16]}"'
     else:
@@ -273,5 +289,5 @@ def create_app(config: WorkbenchConfig) -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(daily.router)
     app.include_router(routines.router)
-    _register_frontend_routes(app, _build_frontend_snapshot(state.frontend_dir))
+    _register_frontend_routes(app, _build_frontend_snapshot(state.frontend_dir, state.kit_root))
     return app
