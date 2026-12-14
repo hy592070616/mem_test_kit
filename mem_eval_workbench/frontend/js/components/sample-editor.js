@@ -176,7 +176,7 @@ export function mountSampleEditor(
   panel,
   settings,
   initial,
-  { output, targetedPanel, startTargeted = false, onChange, readOnly = false } = {},
+  { output, targetedPanel, startTargeted = false, onChange } = {},
 ) {
   const { capacity: daily, native_locomo: native } = settings.sampling;
   let quotas = structuredClone(initial.quotas || {});
@@ -184,10 +184,10 @@ export function mountSampleEditor(
   let sourceKeys = structuredClone(initial.source_keys || {});
   let view = startTargeted ? "targeted" : initial.view || "dataset";
   // Saved quotas also identify the active range for a partial selection by dimension.
-  let fullLocomo = readOnly || Object.entries(quotas.locomo_refined || {}).some(
+  let fullLocomo = Object.entries(quotas.locomo_refined || {}).some(
     ([family, n]) => n > (daily.locomo_refined[family] || 0),
   );
-  const capacity = () => readOnly ? native : fullLocomo ? { ...daily, ...native } : daily;
+  const capacity = () => fullLocomo ? { ...daily, ...native } : daily;
   const selected = ({ dataset, dimension }) => quotas[dataset]?.[dimension] ?? 0;
   const sum = matrix => Object.values(matrix).flatMap(Object.values).reduce((a, b) => a + b, 0);
   const dailyCount = sum({ locomo_refined: daily.locomo_refined });
@@ -223,8 +223,7 @@ export function mountSampleEditor(
     const labels = datasets ? settings.dataset_labels : settings.family_labels;
     const name = escapeHTML(labels[key] || key);
     const id = escapeHTML(`${panel.id}-${key}`);
-    const toggle = `<input type="checkbox" id="${id}" role="switch" ${readOnly ? "disabled" : ""}
-      data-group="${escapeHTML(key)}" aria-label="${name}"><span aria-hidden="true"></span>`;
+    const toggle = `<input type="checkbox" id="${id}" role="switch" data-group="${escapeHTML(key)}" aria-label="${name}"><span aria-hidden="true"></span>`;
     if (datasets && key === "locomo_refined") {
       return `<div class="sample-row sample-locomo">
         <label for="${id}"><strong>${name}</strong></label>
@@ -262,7 +261,7 @@ export function mountSampleEditor(
       input.setAttribute("aria-description", `已选 ${n} 题，共 ${total} 题`);
       const size = item.querySelector("[data-locomo-size]");
       if (size) {
-        size.disabled = readOnly || !n;
+        size.disabled = !n;
         size.options[0].textContent = partial ? `已选 ${n} 题` : "";
         size.value = partial ? "partial" : String(total);
         size.title = partial ? `已选 ${n} / ${total} 题，选择题量可重新选满` : size.getAttribute("aria-label");
@@ -276,7 +275,7 @@ export function mountSampleEditor(
     const targeted = view === "targeted";
     counter.hidden = targeted;
     list.hidden = targeted;
-    actions.hidden = list.hidden || readOnly;
+    actions.hidden = targeted;
     if (targetedPanel) targetedPanel.hidden = !targeted;
     counter.textContent = `已选 ${total} / ${limit} 题`;
     panel.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
@@ -286,7 +285,6 @@ export function mountSampleEditor(
   }
   list.onchange = (ev) => {
     const input = ev.target;
-    if (readOnly) return;
     if (input.matches("[data-locomo-size]")) {
       fullLocomo = Number(input.value) === fullCount;
       quotas.locomo_refined = structuredClone(capacity().locomo_refined);
@@ -314,7 +312,7 @@ export function mountSampleEditor(
       if (view === b.dataset.view) return;
       view = b.dataset.view;
       buildList();
-      if (!readOnly) panel.dispatchEvent(new Event("change", { bubbles: true }));
+      panel.dispatchEvent(new Event("change", { bubbles: true }));
     };
   });
   panel.querySelectorAll("[data-all]").forEach((b) => {

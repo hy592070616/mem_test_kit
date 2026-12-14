@@ -36,7 +36,7 @@ class DailyRunDeleteRequest(BaseModel):
 
 
 class RoutinePlanSaveRequest(BaseModel):
-    """Payload for updating one routine plan (daily or weekly LoCoMo)."""
+    """Payload for updating one routine plan (daily or weekly)."""
 
     model_config = ConfigDict(extra="forbid")
 

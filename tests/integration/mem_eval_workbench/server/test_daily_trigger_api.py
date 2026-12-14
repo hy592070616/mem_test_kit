@@ -620,7 +620,11 @@ def test_weekly_plan_manual_rerun_keeps_schedule_and_origin(tmp_path: Path) -> N
         return client.post(path, headers=SAME_ORIGIN, json=payload)
 
     assert post(url, {"sampling_preset": "daily_1152", "targets": targets}).status_code == 422
-    assert post(url, {"sample": ONE_SAMPLE, "targets": targets}).status_code == 400
+    assert post(url, {"sample": {"view": "dataset", "quotas": {}}}).status_code == 400
+    selection = post(url, {"sample": ONE_SAMPLE, "targets": targets})
+    assert selection.status_code == 200
+    assert selection.json()["question_count"] == 1
+    assert client.get("/api/routine-plans").json()["plans"][0] == data["plans"][0]
     assert post(url, {"enabled": True, "targets": targets}).status_code == 200
     saved = (reports / ".routine-plans.json").read_bytes()
     with patch(
@@ -643,8 +647,8 @@ def test_weekly_plan_manual_rerun_keeps_schedule_and_origin(tmp_path: Path) -> N
         cmd = spawn.call_args.args[0]
         assert cmd[cmd.index("--targets") + 1] == ",".join(targets)
         path = Path(cmd[cmd.index("--sampling-config") + 1])
-        src = yaml.safe_load(path.read_text())["sampling"]["sources"]["locomo_refined"]
-        assert sum(src["family_query_quotas"].values()) == 1382
+        sources = yaml.safe_load(path.read_text())["sampling"]["sources"]
+        assert {k: v["family_query_quotas"] for k, v in sources.items()} == ONE_SAMPLE["quotas"]
         assert "--deadline-at" not in cmd
         assert spawn.call_args.kwargs["env"]["DAILY_DEADLINE_AT"] == ""
         assert post(url + "/run", {}).status_code == 409
@@ -741,7 +745,9 @@ def test_original_locomo_coexists_with_daily_sources_in_saved_and_launched_sampl
     weekly = client.post(
         "/api/routine-plans/weekly_locomo", json={"sample": sample}, headers=SAME_ORIGIN
     )
-    assert weekly.status_code == 400
+    assert weekly.status_code == 200, weekly.text
+    assert weekly.json()["sample"] == sample
+    assert weekly.json()["question_count"] == 2034
     with patch("mem_eval_workbench.server.services.daily_trigger_service.subprocess.Popen") as proc:
         proc.return_value = SimpleNamespace(pid=999999)
         launched = client.post(daily + "/run", json={}, headers=SAME_ORIGIN)

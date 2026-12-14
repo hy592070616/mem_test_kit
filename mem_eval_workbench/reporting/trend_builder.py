@@ -414,7 +414,7 @@ def render_daily_trend_markdown(trend: Mapping[str, Any]) -> str:
         "LLM 缓存 | Embedding 缓存 | 详细报告 |"
     )
     lines = [
-        "# LoCoMo 周评历史趋势报告" if weekly else "# 每日评测历史趋势报告",
+        "# 每周评测历史趋势报告" if weekly else "# 每日评测历史趋势报告",
         "",
         (
             f"> 更新时间：{norm['generated_at']} | 累计留存 {norm['date_count']} {unit} / "

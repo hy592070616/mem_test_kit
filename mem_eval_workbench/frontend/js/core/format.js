@@ -117,7 +117,7 @@ export function sourceTag(t) {
 
 export function sourceLabel(t) {
   const r = routineInfo(t);
-  if (r.plan === "weekly_locomo") return r.trigger === "schedule" ? "周六 LoCoMo 全量评测" : "控制台按周评计划手动触发";
+  if (r.plan === "weekly_locomo") return r.trigger === "schedule" ? "周六定时触发" : "控制台按周评计划手动触发";
   if (r.plan === "daily") return r.trigger === "schedule" ? "工作日定时触发" : "控制台按日评计划手动触发";
   if (isScheduledTask(t)) return "工作日定时触发";
   if (t.trigger_source === "profile_suite") {
@@ -212,9 +212,9 @@ export function batchKindInfo(b) {
   if (routine.plan === "weekly_locomo") {
     return {
       isProfileSuite: false, isSweep: false, isRoutine: true, tagLabel: `周例行${manualSuffix}`,
-      tagClass: "scheduled", title: `${fmtShortBatchDate(b.batch_id)} LoCoMo 周例行`,
-      fullTitle: `${fmtBatchTime(b.batch_id)} LoCoMo 周例行`,
-      subtitle: "LoCoMo Refined 全量评测",
+      tagClass: "scheduled", title: `${fmtShortBatchDate(b.batch_id)} 周例行`,
+      fullTitle: `${fmtBatchTime(b.batch_id)} 周例行`,
+      subtitle: "每周评测",
       triggerText: routine.trigger === "schedule" ? "周六定时自动触发" : "控制台按周评计划手动触发",
     };
   }

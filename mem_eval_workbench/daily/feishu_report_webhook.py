@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 _COMMIT_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 _FEISHU_HOOK_RE = re.compile(r"^https://open\.feishu\.cn/open-apis/bot/v2/hook/[A-Za-z0-9-]+$")
 _BATCH_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:_[0-9]{2}-[0-9]{2}-[0-9]{2})?$")
-_PLAN_TITLES: dict[str, str] = {PLAN_WEEKLY: "agent memory LoCoMo 周评"}
+_PLAN_TITLES: dict[str, str] = {PLAN_WEEKLY: "agent memory 周评"}
 _DEFAULT_TITLE = "agent memory评测日报"
 _STATUS_LABELS: dict[str, str] = {
     "succeeded": "成功",

@@ -83,8 +83,10 @@ test("format utilities handle edge values, durations, and source tags", () => {
   assert.match(sourceTag(manualWeekly), /周例行（手动）/);
   assert.match(sourceLabel(manualWeekly), /手动/);
   const info = batchKindInfo({ ...manualWeekly, batch_id: "2026-12-12_10-09-53" });
-  assert.equal(info.title, "12-12 LoCoMo 周例行");
+  assert.equal(info.title, "12-12 周例行");
   assert.match(info.triggerText, /手动/);
+  assert.equal(info.subtitle, "每周评测");
+  assert.equal(sourceLabel({trigger_source: "weekly_schedule"}), "周六定时触发");
   assert.equal(sourceLabel({ trigger_source: "profile_suite", daily_is_sweep: true }), "控制台发起参数扫描");
 });
 
@@ -204,8 +206,8 @@ test("tasks list helpers filter orphan batch mirrors, paginate, format concise t
   const weeklyInfo = batchKindInfo({
     batch_id: "2026-12-12_00-00-08", trigger_source: "weekly_schedule",
   });
-  assert.equal(weeklyInfo.title, "12-12 LoCoMo 周例行");
-  assert.equal(weeklyInfo.fullTitle, "2026-12-12 00:00:08 LoCoMo 周例行");
+  assert.equal(weeklyInfo.title, "12-12 周例行");
+  assert.equal(weeklyInfo.fullTitle, "2026-12-12 00:00:08 周例行");
 
   const prSuiteInfo = batchKindInfo({
     batch_id: "2026-12-10_11-42-51",

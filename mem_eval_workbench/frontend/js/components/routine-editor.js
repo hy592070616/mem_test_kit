@@ -74,7 +74,6 @@ export function editorHtml({ availTargets }) {
     <section class="routine-section">
       <h3>题集配置<output id="routine-sample-count" aria-live="polite"></output></h3>
       <div>
-        <p class="help" id="routine-weekly-note" hidden>周评固定使用 LoCoMo Refined 全量题集，覆盖 10 段完整对话。</p>
         <div id="routine-samples"></div>
         <div id="routine-targeted" hidden></div>
       </div>

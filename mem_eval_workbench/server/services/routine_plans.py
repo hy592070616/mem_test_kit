@@ -1,4 +1,4 @@
-"""Routine evaluation plans (weekday daily + Saturday LoCoMo weekly): persistence and scheduler.
+"""Routine evaluation plans (weekday daily + Saturday weekly): persistence and scheduler.
 
 Each plan has its own enable switch, targets, SUT source, trigger time, deadline, explicit
 selection, and trigger history in ``<reports_root>/.routine-plans.json``. A legacy
@@ -49,7 +49,7 @@ class PlanSpec:
 
 PLAN_SPECS: dict[str, PlanSpec] = {
     PLAN_DAILY: PlanSpec(PLAN_DAILY, "工作日日评", (0, 1, 2, 3, 4), "周一至周五", "08:00", None),
-    PLAN_WEEKLY: PlanSpec(PLAN_WEEKLY, "LoCoMo 周评", (5,), "每周六", "", False),
+    PLAN_WEEKLY: PlanSpec(PLAN_WEEKLY, "每周评测", (5,), "每周六", "", False),
 }
 
 
@@ -255,12 +255,9 @@ def list_routine_plans(
 def _plan_sample(spec: PlanSpec, payload: Mapping[str, Any]) -> dict[str, Any]:
     if "sampling_preset" in payload:
         raise ValueError("请直接提交选题配置")
-    sample = sampling_service.validate_sample(
+    return sampling_service.validate_sample(
         payload["sample"] if "sample" in payload else _initial_sample(spec)
     )
-    if spec.plan_id == PLAN_WEEKLY and sample.get("quotas") != _initial_sample(spec)["quotas"]:
-        raise ValueError("周评必须选择 LoCoMo Refined 全量题集")
-    return sample
 
 
 def _validate_plan_payload(

@@ -662,27 +662,32 @@ def test_unknown_selection_never_falls_back_or_overwrites_a_plan(tmp_path: Path)
     assert path.read_bytes() == original
 
 
-def test_manual_and_scheduled_runs_use_the_last_successful_save(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("plan_id", "day", "next_day"), [("daily", 14, 15), ("weekly_locomo", 12, 19)]
+)
+def test_manual_and_scheduled_runs_use_the_last_successful_save(
+    tmp_path: Path, plan_id: str, day: int, next_day: int
+) -> None:
     targets = [{"id": "a", "enabled": True}, {"id": "b", "enabled": True}]
     old = {
         "targets": ["a"],
         "enabled": True,
         "sut_ref": "saved",
-        "sample": sampling_service.catalog()["initial"],
+        "sample": {"view": "dimension", "quotas": {"longmemeval": {"single_fact_recall": 7}}},
     }
-    routine_plans.save_routine_plan(tmp_path, "daily", old)
+    routine_plans.save_routine_plan(tmp_path, plan_id, old)
     draft = {
         "targets": ["b"],
         "sut_ref": "draft",
         "sample": {"kind": "targeted", "query_ids": ["q1", "q2"]},
     }
     with pytest.raises(ValueError):
-        routine_plans.save_routine_plan(tmp_path, "daily", {**draft, "sample": {}})
-    manual = routine_plans.manual_run_payload(tmp_path, "daily", available_targets=targets)
+        routine_plans.save_routine_plan(tmp_path, plan_id, {**draft, "sample": {}})
+    manual = routine_plans.manual_run_payload(tmp_path, plan_id, available_targets=targets)
     assert manual["targets"] == ["a"] and manual["sut_ref"] == "saved"
     assert manual["sample"] == old["sample"]
     fired = []
-    now = datetime(2026, 12, 14, 0, 1, tzinfo=ZoneInfo("Asia/Shanghai"))
+    now = datetime(2026, 12, day, 0, 1, tzinfo=ZoneInfo("Asia/Shanghai"))
 
     def tick(at):
         routine_plans.check_and_run_due_plans(
@@ -691,11 +696,17 @@ def test_manual_and_scheduled_runs_use_the_last_successful_save(tmp_path: Path) 
 
     tick(now)
     assert fired == [manual]
-    routine_plans.save_routine_plan(tmp_path, "daily", draft)
-    updated = routine_plans.manual_run_payload(tmp_path, "daily", available_targets=targets)
+    routine_plans.save_routine_plan(tmp_path, plan_id, draft)
+    updated = routine_plans.manual_run_payload(tmp_path, plan_id, available_targets=targets)
     assert all(updated[k] == v for k, v in draft.items())
-    tick(now.replace(day=15))
+    tick(now.replace(day=next_day))
     assert fired == [manual, updated]
+    if plan_id == "weekly_locomo":
+        assert updated["is_official_main"] is False
+        assert (
+            routine_plans.load_plans(tmp_path)["daily"]["sample"]
+            == sampling_service.catalog()["initial"]
+        )
 
 
 def test_routine_plan_safe_defaults() -> None:

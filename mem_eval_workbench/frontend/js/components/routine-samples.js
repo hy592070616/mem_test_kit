@@ -10,23 +10,20 @@ export function mountRoutineSamples(form, plan, onChange, signal) {
   const settings = state.settings;
   const panel = form.querySelector("#routine-samples");
   const output = form.querySelector("#routine-sample-count");
-  const weekly = plan.id === "weekly_locomo";
   if (!settings?.sampling || !plan.sample) {
     panel.textContent = "题集配置加载失败，请刷新页面后重试。";
     return () => { throw Error(panel.textContent); };
   }
-  const targetedPanel = weekly ? null : form.querySelector("#routine-targeted");
-  const picker = weekly ? null : mountTargetedPicker(
+  const targetedPanel = form.querySelector("#routine-targeted");
+  const picker = mountTargetedPicker(
     targetedPanel, settings, plan.sample.query_ids || [], () => {
       onChange(picker.ids().length);
       form.dispatchEvent(new Event("change"));
     }, signal,
   );
-  form.querySelector("#routine-weekly-note").hidden = !weekly;
   let view;
   const collect = mountSampleEditor(panel, settings, plan.sample, {
     output, targetedPanel, startTargeted: plan.sample.kind === "targeted",
-    readOnly: weekly,
     onChange(selection) {
       view = selection.view;
       onChange(view === "targeted" ? picker.ids().length : selection.count);

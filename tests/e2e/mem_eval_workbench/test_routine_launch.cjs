@@ -29,13 +29,21 @@ test("a busy batch permits preparation, but submission needs idle status and an 
   assert.ok(await run.isDisabled());
   await page.locator("[data-routine-edit]").click();
   const panel = page.locator("#routine-panel");
-  assert.ok(await panel.locator("#routine-samples input").first().isDisabled());
+  assert.ok(await panel.locator("#routine-samples input").first().isEnabled());
   assert.match(await panel.locator("#routine-sample-count").textContent(), /1382/);
   assert.ok(await panel.getByRole("switch", {name: "LoCoMo Refined"}).isChecked());
   const size = panel.getByRole("combobox", {name: "LoCoMo Refined 题量"});
-  assert.ok(await size.isDisabled());
+  assert.ok(await size.isEnabled());
   assert.equal(await size.inputValue(), "1382");
-  assert.equal(await panel.locator("#routine-samples .sample-row").count(), 1);
+  const sample = panel.locator("#routine-samples");
+  assert.equal(await sample.locator(".sample-row").count(), 9);
+  await size.selectOption("500");
+  await sample.getByRole("switch", {name: "PerLTQA 中文"}).check();
+  assert.equal(await panel.locator("#routine-sample-count").textContent(), "已选 800 / 1174 题");
+  await sample.getByRole("button", {name: "按测试维度"}).click();
+  assert.equal(await panel.locator("#routine-sample-count").textContent(), "已选 800 / 1174 题");
+  await sample.getByRole("button", {name: "按数据集"}).click();
+  assert.equal(await size.inputValue(), "500");
   assert.equal(await panel.locator('[data-view="native"]').count(), 0);
   await panel.locator('[data-target-action="clear"]').click();
   await panel.locator('input[name="routine_target"]').first().check();
@@ -49,9 +57,59 @@ test("a busy batch permits preparation, but submission needs idle status and an 
   await run.click();
   await page.getByText(/测试批次占用/).waitFor();
   assert.deepEqual(requests, [{}]);
+  assert.equal(await panel.locator("#routine-sample-count").textContent(), "已选 800 / 1174 题");
   await page.setViewportSize({width: 390, height: 844});
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "周评表单不应横向溢出");
   assert.deepEqual(errors, []);
+});
+
+test("weekly and daily share all sample controls and keep separate saved selections", async t => {
+  const browser = await chromium.launch({channel: "chrome"});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport: {width: 1440, height: 920}});
+  page.setDefaultTimeout(8000);
+  const catalog = await (await page.request.get(base + "/api/routine-plans")).json();
+  const weekly = catalog.plans.find(plan => plan.id === "weekly_locomo");
+  const saved = [];
+  await page.route("**/api/routine-plans", route => route.fulfill({json: catalog}));
+  await page.route("**/api/routine-plans/weekly_locomo", route => {
+    const {sample} = route.request().postDataJSON();
+    saved.push(sample);
+    Object.assign(weekly, {sample, question_count: sample.query_ids.length});
+    return route.fulfill({json: weekly});
+  });
+  await page.goto(base + "/#/tasks?schedule=1");
+  const panel = page.locator("#routine-samples");
+  const controls = () => panel.locator("[data-view], [data-all], [data-group]").evaluateAll(
+    nodes => nodes.map(n => [n.getAttribute("aria-label") || n.textContent, n.disabled]),
+  );
+  const dailyEdit = page.locator('[data-routine-edit="daily"]');
+  const weeklyEdit = page.locator('[data-routine-edit="weekly_locomo"]');
+  await dailyEdit.click();
+  const dailyControls = await controls();
+  const dailyCount = await page.locator("#routine-sample-count").textContent();
+  await weeklyEdit.click();
+  assert.deepEqual(await controls(), dailyControls);
+  await panel.getByRole("button", {name: "清空"}).click();
+  await panel.getByRole("switch", {name: "PerLTQA 中文"}).check();
+  assert.match(await page.locator("#routine-sample-count").textContent(), /已选 300 /);
+  const targeted = panel.getByRole("button", {name: "定向题单"});
+  await targeted.click();
+  const picker = page.locator("#routine-targeted");
+  await picker.getByText("编辑 ID 列表").click();
+  const ids = picker.getByRole("textbox", {name: "题目 ID 列表"});
+  await ids.fill("01493427,conv-47#q0007");
+  assert.equal(saved.length, 0);
+  await page.locator("#routine-editor-save").click();
+  await page.locator('[data-plan="weekly_locomo"] .routine-description').getByText("定向题单 2 题").waitFor();
+  assert.deepEqual(saved, [{kind: "targeted", query_ids: ["01493427", "conv-47#q0007"]}]);
+  await weeklyEdit.click();
+  assert.equal(await targeted.getAttribute("aria-pressed"), "true");
+  await picker.getByText("编辑 ID 列表").click();
+  assert.equal(await ids.inputValue(), "01493427\nconv-47#q0007");
+  await dailyEdit.click();
+  assert.equal(await page.locator("#routine-sample-count").textContent(), dailyCount);
+  assert.equal(await targeted.getAttribute("aria-pressed"), "false");
 });
 
 test("custom launch can use all LoCoMo questions without mixing daily quotas or schedule identity", async (t) => {
