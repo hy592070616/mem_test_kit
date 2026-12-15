@@ -293,7 +293,7 @@ class QACutoffReplayLoaderTests(unittest.TestCase):
         )
         self.assertEqual(len(cases), 2)
 
-    def test_replay_cannot_promote_a_degraded_history_to_a_formal_score(self) -> None:
+    def test_replay_rejects_a_degraded_history_even_after_successful_scoring(self) -> None:
         path = self.source / "artifacts/canonical/history-builds/history.json"
         payload = json.loads(path.read_text(encoding="utf-8"))
         _write_json(path, {**payload, "history_status": "degraded", "failed_add_count": 1})

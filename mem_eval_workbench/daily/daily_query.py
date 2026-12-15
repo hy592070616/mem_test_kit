@@ -100,8 +100,8 @@ def _evaluate_cutoff(
     events_by_item = eval_ctx["events_by_item"]
     sessions_by_item = eval_ctx["sessions_by_item"]
     outcome = eval_ctx["outcome"]
-    failed_add_count = eval_ctx.get("failed_add_count", 0)
     identity = {
+        "failed_add_count": eval_ctx.get("failed_add_count", 0),
         "query_id": eval_ctx["query"].query_id,
         "source_id": eval_ctx["source_id"],
         "history_id": eval_ctx["history_id"],
@@ -134,7 +134,7 @@ def _evaluate_cutoff(
             qa_status="failed",
             relevant_event_ids=eval_ctx["query"].evidence_event_ids,
             gold_session_ids=eval_ctx["query"].answer_session_ids,
-        ).with_history_failures(failed_add_count)
+        )
         return {
             "evaluation": snapshot_value(failed),
             "error_class": type(exc).__name__,
@@ -179,7 +179,7 @@ def _evaluate_cutoff(
             outcome.public_wall_ms + execution.answer_latency_ms + execution.judge_latency_ms
         ),
         metrics=metrics_map,
-    ).with_history_failures(failed_add_count)
+    )
     return {
         "protocol_binding": snapshot_value(execution.binding),
         "answer": snapshot_value(execution.answer),
@@ -317,10 +317,10 @@ def query_job(args: Any, *, harness_factory: Callable[..., Any] = EvalHarness) -
         )
         if checkpoint.exists():
             saved = read_json(checkpoint)
-            if saved.get("fingerprint") == fingerprint and saved["row"]["evaluation"]["status"] in {
-                "succeeded",
-                "degraded",
-            }:
+            if (
+                saved.get("fingerprint") == fingerprint
+                and saved["row"]["evaluation"]["status"] == "succeeded"
+            ):
                 rows[str(top_k)] = saved["row"]
                 continue
         row = _evaluate_cutoff(runner, protocol_query, top_k=top_k, eval_ctx=eval_ctx)

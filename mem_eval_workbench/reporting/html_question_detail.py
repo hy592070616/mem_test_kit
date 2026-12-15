@@ -275,6 +275,11 @@ def render_question_detail_body_html(
         "<div class='kv-row'><div class='kv-k'>题干</div>"
         f"<div class='kv-v'>{escape(str(q.get('question') or '') or '—')}{q_time_tag}</div></div>"
     ]
+    if q.get("failed_add_count"):
+        kv_rows.append(
+            "<div class='kv-row'><div class='kv-k'>历史降级</div>"
+            f"<div class='kv-v'>{escape(str(q['failed_add_count']))} 条历史消息未写入</div></div>"
+        )
     if q.get("reference_answers"):
         ref_str = escape(" / ".join(q["reference_answers"]))
         kv_rows.append(

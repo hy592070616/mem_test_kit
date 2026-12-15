@@ -230,7 +230,7 @@ def render_section3_summary_html(s3: Mapping[str, Any]) -> tuple[str, str, str, 
                 f"{acc['failed_questions']} / {acc['blocked_questions']}",
             ],
             [
-                "历史降级题数 / 均分（仅供诊断）",
+                "其中历史降级题数 / 均分（已计入总成绩）",
                 f"{acc['degraded_questions']} / {fmt_num(acc['degraded_mean_score'], digits=4)}",
             ],
             [

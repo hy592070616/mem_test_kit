@@ -174,5 +174,5 @@ def test_rejected_add_allows_retrieval_answer_and_judging(tmp_path: Path, daily:
     for row in rows.values():
         evaluation = evaluation_from_mapping(row["evaluation"])
         assert evaluation.retrieval_succeeded and evaluation.qa_succeeded
-        assert evaluation.status == "degraded" and evaluation.failed_add_count == 1
+        assert evaluation.status == "succeeded" and evaluation.failed_add_count == 1
         assert evaluation.primary_metric_value == 1

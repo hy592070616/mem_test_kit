@@ -127,6 +127,7 @@ def is_smoke_run(
 
 def _normalize_question_row(row: Mapping[str, Any], primary_cutoff: int) -> dict[str, Any]:
     out = dict(row)
+    out["failed_add_count"] = _parse_int_opt(out.get("failed_add_count")) or 0
     top_k = _parse_int_opt(out.get("top_k"))
     if top_k is None:
         top_k = _parse_int_opt(out.get("cutoff"))

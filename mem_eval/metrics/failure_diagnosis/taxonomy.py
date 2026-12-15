@@ -13,11 +13,6 @@ FAILURE_TAXONOMY: dict[str, dict[str, str]] = {
         "tone": "pass",
         "description": "本题已通过（或满分）。",
     },
-    "degraded_history": {
-        "label": "历史降级",
-        "tone": "warn",
-        "description": "部分历史消息写入被拒绝，判分仅供诊断。",
-    },
     "runtime_error": {
         "label": "运行异常",
         "tone": "fail",

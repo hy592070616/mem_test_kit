@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 from mem_eval.common.contracts.benchmark import TaskFamily
@@ -18,9 +18,7 @@ from mem_eval.common.contracts.serialization import (
 
 REPORT_SCHEMA_VERSION = 3
 CANONICAL_CUTOFFS: tuple[int, ...] = (10, 20, 50, 100, 200)
-_REPORT_STATUSES = frozenset(
-    {"succeeded", "degraded", "failed", "blocked", "excluded", "quarantined"}
-)
+_REPORT_STATUSES = frozenset({"succeeded", "failed", "blocked", "excluded", "quarantined"})
 _COMPONENT_STATUSES = frozenset({"succeeded", "failed", "blocked", "unavailable", "skipped"})
 _CACHE_STATUSES = frozenset({"hit", "miss", "bypass", "unknown"})
 _PROVENANCE_STATUSES = frozenset({"supported", "unavailable", "partial"})
@@ -106,13 +104,6 @@ class QueryEvaluation:
     metrics: Mapping[str, float] = field(default_factory=dict)
     failed_add_count: int = 0
 
-    def with_history_failures(self, count: int) -> QueryEvaluation:
-        """Keep actual retrieval/QA outcomes while excluding incomplete histories from scoring."""
-        if count == 0:
-            return self
-        status = "degraded" if self.status == "succeeded" else self.status
-        return replace(self, status=status, failed_add_count=count)
-
     def _validate_identity_and_status(self) -> None:
         for value, name in (
             (self.query_id, "evaluation query_id"),
@@ -167,8 +158,6 @@ class QueryEvaluation:
 
     def __post_init__(self) -> None:
         require_nonnegative_int(self.failed_add_count, "failed_add_count")
-        if self.failed_add_count and self.status == "succeeded":
-            raise ContractError("a query with failed Adds cannot be a formal success")
         self._validate_identity_and_status()
         require_unique_strings(self.ranked_event_ids, "ranked_event_ids")
         require_unique_strings(self.relevant_event_ids, "relevant_event_ids")

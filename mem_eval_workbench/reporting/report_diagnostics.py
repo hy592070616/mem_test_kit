@@ -255,8 +255,6 @@ def accumulate_latency_telemetry(bucket: dict[str, Any], raw_ev: Mapping[str, An
 
 def format_result_label(outcome: CutoffOutcome) -> str:
     """Return canonical Chinese/numeric result label for a single cutoff outcome."""
-    if outcome.status == "degraded":
-        return f"历史降级（{outcome.failed_add_count} 条未写入）"
     if outcome.status != "succeeded":
         return f"未完成({outcome.status})"
     if outcome.passed is True:
@@ -276,7 +274,7 @@ def accuracy_summary_for_outcomes(
     succeeded = [item for item in outcomes if item.status == "succeeded"]
     failed = [item for item in outcomes if item.status == "failed"]
     blocked = [item for item in outcomes if item.status == "blocked"]
-    degraded = [item for item in outcomes if item.status == "degraded"]
+    degraded = [item for item in succeeded if item.failed_add_count > 0]
     scores = [r.score for r in degraded if r.score is not None and math.isfinite(r.score)]
 
     scored_vals = [
@@ -312,9 +310,7 @@ def accuracy_summary_for_outcomes(
         "blocked_questions": len(blocked),
         "degraded_questions": len(degraded),
         "degraded_mean_score": round_opt(sum(scores) / len(scores) if scores else None, 6),
-        "incomplete_questions": max(
-            0, max(planned_count, len(outcomes)) - len(succeeded) - len(degraded)
-        ),
+        "incomplete_questions": max(0, max(planned_count, len(outcomes)) - len(succeeded)),
         "overall_mean_score": round_opt(overall_mean, 6),
         "overall_mean_score_percent": round_opt(
             overall_mean * 100.0 if overall_mean is not None else None, 2
@@ -353,7 +349,7 @@ def _dataset_accuracy_row(src: str, rows: Sequence[CutoffOutcome]) -> dict[str, 
         "metric_name": metrics[0] if len(metrics) == 1 else ", ".join(metrics),
         "planned_questions": len(rows),
         "succeeded_questions": len(valid),
-        "degraded_questions": sum(r.status == "degraded" for r in rows),
+        "degraded_questions": sum(r.failed_add_count > 0 for r in valid),
         "binary_correct": src_pass,
         "binary_total": len(src_binary),
         "mean_score": round_opt(mean_v, 6),

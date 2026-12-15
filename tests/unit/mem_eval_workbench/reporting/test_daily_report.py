@@ -425,10 +425,11 @@ def _sample_run_data(
     )
 
 
-def test_degraded_results_are_separate_at_every_cutoff() -> None:
+@pytest.mark.parametrize(("query_id", "score"), [("q1", 1.0), ("q2", 0.0), ("q3", 0.5)])
+def test_degraded_questions_count_once_at_every_cutoff(query_id: str, score: float) -> None:
     data = _sample_run_data(cutoffs=(10, 50))
     results = tuple(
-        replace(row, status="degraded", failed_add_count=2) if row.query_id == "q1" else row
+        replace(row, failed_add_count=2) if row.query_id == query_id else row
         for row in data.outcomes
     )
     report = build_daily_report(replace(data, outcomes=results))
@@ -436,15 +437,21 @@ def test_degraded_results_are_separate_at_every_cutoff() -> None:
     accuracy = section["overall_accuracy"]
     for summary in [accuracy, *accuracy["by_cutoff"]]:
         assert summary["degraded_questions"] == 1
-        assert summary["degraded_mean_score"] == 1.0
-        assert summary["overall_mean_score"] == 0.25
-        assert summary["binary_total"] == 1
+        assert summary["degraded_mean_score"] == score
+        assert summary["succeeded_questions"] == summary["planned_questions"] == 3
+        assert summary["overall_mean_score"] == summary["overall_mean_score_planned"] == 0.5
+        assert summary["binary_correct"] == 1 and summary["binary_total"] == 2
+        assert summary["continuous_count"] == 1
+        assert sum(r["degraded_questions"] for r in summary["by_dataset"]) == 1
         assert summary["blocked_questions"] == summary["failed_questions"] == 0
-    row = next(r for r in section["questions"] if r["query_id"] == "q1")
-    assert row["failed_add_count"] == 2 and row["score"] == 1.0
-    assert row["diagnosis"]["code"] == "degraded_history"
-    assert "历史降级" in render_daily_report_html(report)
-    assert "历史降级" in render_daily_report_markdown(report)
+    row = next(r for r in section["questions"] if r["query_id"] == query_id)
+    assert row["failed_add_count"] == 2 and row["score"] == score
+    assert row["status"] == "succeeded"
+    if score == 1:
+        assert row["diagnosis"]["code"] == "passed" and row["result_label"] == "对"
+    for rendered in (render_daily_report_html(report), render_daily_report_markdown(report)):
+        assert "历史降级" in rendered and "已计入总成绩" in rendered
+        assert "2 条历史消息未写入" in rendered
 
 
 def test_fixed_six_sections_and_exact_reconciliation() -> None:
