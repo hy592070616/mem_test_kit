@@ -26,25 +26,23 @@ function timerFields() {
 
 const competitors = [["resurface", "Resurface"], ["mnemotree", "mnemotree"]];
 
-function codeRow(id, label, version, locked = false) {
+function codeRow(id, label) {
   const repoName = id === "sut" ? "Agent Memory 代码仓（支持 Fork）" : `${label} 代码仓`;
-  const versionName = id === "sut" ? "sut_ref" : `${id}_commit`;
-  const attributes = locked ? "readonly" : "required";
-  const pattern = id === "sut" || locked ? "" : 'pattern="[a-fA-F0-9]{7,40}" title="7 至 40 位十六进制提交 ID"';
+  const version = "分支名或 Commit ID";
   return `<div class="routine-code-row" role="group" aria-label="${label}">
-    <strong>${label}${locked ? "<small>只读</small>" : ""}</strong>
+    <strong>${label}</strong>
     <label><span>代码仓${id === "sut" ? "（支持 Fork）" : ""}</span>
-      <input type="${locked ? "text" : "url"}" name="${id}_repo" aria-label="${repoName}" spellcheck="false" ${attributes}></label>
+      <input type="url" name="${id}_repo" aria-label="${repoName}" spellcheck="false" required></label>
     <label><span>${version}</span>
-      <input type="text" name="${versionName}" aria-label="${label} ${version}" spellcheck="false" ${attributes} ${pattern}></label>
+      <input type="text" name="${id}_ref" aria-label="${label} ${version}" spellcheck="false" required></label>
   </div>`;
 }
 
 function codeFields() {
   return `<div class="routine-code">
-    ${codeRow("kit", "评测工具", "Commit ID", true)}
-    ${codeRow("sut", "Agent Memory", "分支名或 Commit ID")}
-    ${competitors.map(([id, label]) => codeRow(id, label, "Commit ID")).join("")}
+    ${codeRow("kit", "评测工具")}
+    ${codeRow("sut", "Agent Memory")}
+    ${competitors.map(([id, label]) => codeRow(id, label)).join("")}
   </div>`;
 }
 
@@ -88,29 +86,30 @@ export function editorHtml({ availTargets }) {
   </form>`;
 }
 
-function bindSource(form, plansResp, plan) {
+function bindSource(form, plan) {
   const fields = form.elements;
-  const kit = plansResp.kit_source || {};
-  fields.kit_repo.value = kit.repo_url || "本地工作台";
-  fields.kit_commit.value = kit.commit || "无法读取提交 ID";
-  fields.kit_commit.title = fields.kit_commit.value;
-  fields.sut_repo.value = plan.sut_repo;
-  fields.sut_ref.value = plan.sut_ref;
+  fields.kit_repo.value = plan.kit_repo || "";
+  fields.kit_ref.value = plan.kit_ref || "";
+  fields.sut_repo.value = plan.sut_repo || "";
+  fields.sut_ref.value = plan.sut_ref || "";
   for (const [id] of competitors) {
-    fields[`${id}_repo`].value = plan.competitors[id].repo_url;
-    fields[`${id}_commit`].value = plan.competitors[id].commit;
+    const row = plan.competitors?.[id] || {};
+    fields[`${id}_repo`].value = row.repo_url || "";
+    fields[`${id}_ref`].value = row.ref || row.commit || "";
   }
   return () => ({
+    kit_repo: fields.kit_repo.value.trim(),
+    kit_ref: fields.kit_ref.value.trim(),
     sut_repo: fields.sut_repo.value.trim(),
     sut_ref: fields.sut_ref.value.trim(),
     competitors: Object.fromEntries(competitors.map(([id]) => [id, {
       repo_url: fields[`${id}_repo`].value.trim(),
-      commit: fields[`${id}_commit`].value.trim(),
+      ref: fields[`${id}_ref`].value.trim(),
     }])),
   });
 }
 
-export function bindEditor(main, { plansResp, submit, signal }) {
+export function bindEditor(main, { submit, signal }) {
   const form = main.querySelector("#routine-plan-form");
   const fields = form.elements;
   const err = form.querySelector("#routine-editor-err");
@@ -128,7 +127,7 @@ export function bindEditor(main, { plansResp, submit, signal }) {
       box.checked = kind === "saved" ? plan.targets.includes(box.value) : kind === "all";
     });
     setTargets("saved");
-    const source = bindSource(form, plansResp, plan);
+    const source = bindSource(form, plan);
     let count = 0;
     function updateSelection() {
       const deadline = fields.deadline_at.value;

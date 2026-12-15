@@ -16,10 +16,11 @@ function nextTrigger(plan) {
   return `<time datetime="${escapeHTML(plan.next_trigger_at)}">${clock.format(new Date(plan.next_trigger_at))}</time>`;
 }
 
-function planRow(plan, liveStatus, hasKit) {
+function planRow(plan, liveStatus) {
   const id = escapeHTML(plan.id);
   const description = [plan.weekday_label, plan.trigger_at].filter(Boolean).join(" ");
   const count = plan.targets?.length || 0;
+  const hasKit = Boolean(plan.kit_repo && plan.kit_ref);
   return `<article class="routine-row" data-plan="${id}" aria-labelledby="routine-name-${id}">
     <div class="routine-line">
       <div class="routine-name">
@@ -41,15 +42,15 @@ function planRow(plan, liveStatus, hasKit) {
 
 export function renderRoutinePanel({ plansResp, liveStatus }) {
   const plans = plansResp?.plans || [];
-  const hasKit = Boolean(plansResp?.kit_source?.commit);
-  const rows = plans.map(p => planRow(p, liveStatus, hasKit)).join("");
+  const missingKit = plans.some(p => !(p.kit_repo && p.kit_ref));
+  const rows = plans.map(p => planRow(p, liveStatus)).join("");
   return `<section class="panel" id="routine-panel" aria-labelledby="routine-title">
     <div class="routine-heading">
       <h2 id="routine-title">定时任务管理</h2>
       <small>上海时间</small>
     </div>
     ${plansResp?.host_cron_detected ? '<p class="schedule-warn">检测到旧版定时任务，请检查是否会重复触发。</p>' : ""}
-    ${plans.length && !hasKit ? '<p class="schedule-warn">无法读取评测工具提交 ID，暂时无法运行。请检查工作台 Git 仓库。</p>' : ""}
+    ${plans.length && missingKit ? '<p class="schedule-warn">部分定时任务缺少评测工具代码配置，请先编辑保存后再运行。</p>' : ""}
     <div id="routine-status" role="status">${runStatusHtml(liveStatus)}</div>
     ${rows || (plansResp ? '<p class="muted">暂无定时任务</p>' : '<p class="schedule-warn">定时任务加载失败，请刷新重试。</p>')}
   </section>`;

@@ -10,6 +10,39 @@ import {
 import { getMain, scheduleVisiblePoll, startLiveClockTicker, state, triggerRoute } from "../core/state.js";
 import { renderProgressCell } from "./tasks-list-render.js";
 
+const RESOLVED_REPO_LABELS = {
+  kit: "评测工具",
+  agent_memory: "Agent Memory",
+  resurface: "Resurface",
+  mnemotree: "mnemotree",
+};
+const RESOLVED_REPO_ORDER = ["kit", "agent_memory", "resurface", "mnemotree"];
+
+export function renderResolvedCodeHtml(resolvedCode) {
+  if (!resolvedCode || typeof resolvedCode !== "object") return "";
+  const keys = [
+    ...RESOLVED_REPO_ORDER.filter((key) => resolvedCode[key]),
+    ...Object.keys(resolvedCode).filter((key) => !RESOLVED_REPO_ORDER.includes(key)).sort(),
+  ];
+  const items = [];
+  for (const key of keys) {
+    const row = resolvedCode[key];
+    if (!row || typeof row !== "object") continue;
+    const commit = String(row.commit || "").trim();
+    const shortCommit = String(row.short_commit || commit.slice(0, 12)).trim();
+    const ref = String(row.ref || "").trim();
+    if (!shortCommit && !ref) continue;
+    const pinnedSha = Boolean(ref && commit && /^[0-9a-f]{7,40}$/i.test(ref) && commit.toLowerCase().startsWith(ref.toLowerCase()));
+    const versionText = pinnedSha || !ref ? shortCommit : shortCommit ? `${ref} @ ${shortCommit}` : ref;
+    const label = RESOLVED_REPO_LABELS[key] || key;
+    const title = [row.repo_url || row.repo_label || "", commit || ref].filter(Boolean).join(" @ ");
+    items.push(
+      `<span title="${escapeHTML(title)}">${escapeHTML(label)} <code>${escapeHTML(versionText)}</code></span>`,
+    );
+  }
+  return items.join(" · ");
+}
+
 export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
   const main = getMain();
   const cacheKey = `suite:${batchId}`;
@@ -110,6 +143,7 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
     ? `<section class="panel"><details class="daily-live-log"${savedLogState.open ? " open" : ""}><summary>运行日志尾部（最新 40 行）</summary><pre>${escapeHTML(b.log_tail)}</pre></details></section>`
     : "";
 
+  const resolvedCodeHtml = renderResolvedCodeHtml(b.resolved_code);
   const markup =
     header(info.fullTitle || info.title, subText, actionsHtml, `批次 ${b.batch_id}`) +
     `<div class="metrics">${metric("批次状态", statusLabels[b.status] || b.status)}${metric("目标进度", `${b.completed_targets} / ${b.total_targets}`)}${metric("主基线均分", percent(b.primary_score))}${elapsedMetric}</div>
@@ -119,6 +153,7 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
        <dt>开始 / 结束</dt><dd>${time(b.started_at)} / ${time(b.ended_at)}</dd>
        ${b.deadline_at ? `<dt>截止时间</dt><dd>${remainingHtml}</dd>` : ""}
        <dt>代码来源</dt><dd><code>${escapeHTML(src.repo_label || "openJiuwen/agent-memory")}</code>${src.ref ? ` @ <code>${escapeHTML(src.ref)}</code>` : ""}${src.short_commit ? ` · <code>${escapeHTML(src.short_commit)}</code>` : ""} <span class="branch-pill${b.is_formal_daily ? " official" : ""}">${b.is_formal_daily ? "纳入官方主趋势" : "与官方主趋势隔离"}</span></dd>
+       ${resolvedCodeHtml ? `<dt>本次拉取版本</dt><dd>${resolvedCodeHtml}</dd>` : ""}
        <dt>评测题集</dt><dd>${escapeHTML(sampleText)}</dd>
        ${cacheTextParts.length ? `<dt>缓存命中率</dt><dd>${escapeHTML(cacheTextParts.join(" · "))}</dd>` : ""}
      </dl></section>

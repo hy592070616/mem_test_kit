@@ -7,10 +7,11 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
+from mem_eval.common.contracts.native_suts import BRANCHES, COMMITS, REPOSITORIES
 from mem_eval_workbench.daily.routine_origin import PLAN_DAILY, PLAN_WEEKLY
 from mem_eval_workbench.daily.routine_sources import default_competitors
 from mem_eval_workbench.daily.sut_source import normalize_sut_source
-from mem_eval_workbench.server.config import default_kit_root
+from mem_eval_workbench.server.config import DEFAULT_KIT_REF, DEFAULT_KIT_REPO, default_kit_root
 from mem_eval_workbench.server.services import sampling_service
 
 
@@ -75,8 +76,31 @@ def convert_selections(plans: Mapping[str, dict]) -> dict[str, dict]:
     return {PLAN_DAILY: daily, PLAN_WEEKLY: weekly}
 
 
+def _convert_competitors(raw: Any) -> dict[str, dict[str, str]]:
+    defaults = default_competitors()
+    if not isinstance(raw, dict):
+        return defaults
+    converted: dict[str, dict[str, str]] = {}
+    for name, default_row in defaults.items():
+        row = raw.get(name)
+        if not isinstance(row, dict):
+            converted[name] = dict(default_row)
+            continue
+        repo_url = str(row.get("repo_url") or REPOSITORIES[name]).strip()
+        if "ref" in row and str(row.get("ref") or "").strip():
+            ref = str(row["ref"]).strip()
+        else:
+            legacy_commit = str(row.get("commit") or "").strip()
+            if not legacy_commit or legacy_commit.lower() == COMMITS[name].lower():
+                ref = BRANCHES[name]
+            else:
+                ref = legacy_commit
+        converted[name] = {"repo_url": repo_url, "ref": ref}
+    return converted
+
+
 def convert_code(saved: Mapping[str, Any]) -> dict[str, Any]:
-    """Preserve old PR references in the single Agent Memory ref field."""
+    """Preserve old PR references and upgrade frozen defaults to branch-tracking refs."""
     cfg = dict(saved)
     cfg.pop("update_kit", None)
     cfg.pop("update_competitors", None)
@@ -87,5 +111,9 @@ def convert_code(saved: Mapping[str, Any]) -> dict[str, Any]:
             cfg["sut_repo"], cfg["sut_ref"] = source["repo_url"], source["ref"]
         else:
             cfg["sut_ref"] = f"PR#{mr}" if mr.isdigit() else mr
-    cfg.setdefault("competitors", default_competitors())
+    if not str(cfg.get("kit_repo") or "").strip():
+        cfg["kit_repo"] = DEFAULT_KIT_REPO
+    if not str(cfg.get("kit_ref") or "").strip():
+        cfg["kit_ref"] = DEFAULT_KIT_REF
+    cfg["competitors"] = _convert_competitors(cfg.get("competitors"))
     return cfg

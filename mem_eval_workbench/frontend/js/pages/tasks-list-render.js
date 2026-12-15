@@ -145,7 +145,9 @@ export function renderSuiteRows(b, availTargets, opts = {}) {
   const srcLabel = b.is_official_main || isDefaultRepo
     ? `${src.ref || "mem2.0"}${src.short_commit ? ` · ${src.short_commit}` : ""}`
     : `${src.repo_label}${src.ref ? ` @ ${src.ref}` : ""}${src.short_commit ? ` · ${src.short_commit}` : ""}`;
-  const subParts = [srcLabel, batchSampleLabel(b)];
+  const subParts = [srcLabel];
+  if (b.resolved_code?.kit?.short_commit) subParts.push(`工具 ${b.resolved_code.kit.short_commit}`);
+  subParts.push(batchSampleLabel(b));
   if (b.triggered_by) subParts.push(`触发 ${b.triggered_by}`);
   const nowMs = Date.now();
   const elapsedAttr = b.active && b.elapsed_seconds != null && Number.isFinite(Number(b.elapsed_seconds))

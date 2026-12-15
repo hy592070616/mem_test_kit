@@ -45,6 +45,8 @@ class RoutinePlanSaveRequest(BaseModel):
     deadline_at: str = ""
     targets: list[str] = Field(default_factory=list)
     sample: dict[str, object] | None = None
+    kit_repo: str = ""
+    kit_ref: str = ""
     sut_repo: str = ""
     sut_ref: str = ""
     competitors: dict[str, dict[str, str]] | None = None

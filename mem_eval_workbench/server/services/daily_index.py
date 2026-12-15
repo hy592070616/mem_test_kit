@@ -380,6 +380,7 @@ def _build_batch_summary(
     active_status: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     suite_meta = _load_suite_meta(day_dir)
+    resolved_code = daily_live.load_resolved_code(day_dir, suite_meta)
     suite_index, index_by_dir = _load_suite_index(day_dir)
     is_active = day_dir.name == active_batch_id
     targets: list[dict[str, Any]] = []
@@ -402,6 +403,7 @@ def _build_batch_summary(
                 batch_id=day_dir.name,
                 suite_meta=suite_meta,
             )
+    daily_live.apply_resolved_commits_to_targets(targets, resolved_code)
 
     trigger_source = str(suite_meta.get("trigger_source") or "daily")
     routine_plan, routine_trigger = batch_origin(suite_meta)
@@ -488,7 +490,10 @@ def _build_batch_summary(
         "completed_targets": completed_targets,
         "report_count": report_count,
         "primary_score": primary_target.get("score") if primary_target else None,
-        "sut_source": daily_live.resolve_batch_sut_source(suite_meta, targets),
+        "sut_source": daily_live.resolve_batch_sut_source(
+            suite_meta, targets, resolved_code=resolved_code
+        ),
+        "resolved_code": resolved_code,
         **timing,
         "cache": cache_stats,
         "log_tail": log_tail,

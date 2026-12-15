@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from collections.abc import Sequence
+import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from mem_eval.common.errors import ConfigError, ExitCode
@@ -155,7 +156,48 @@ def _build_sut_source_env(
     return agent_environment(resolved)
 
 
-def _cmd_run(ns: argparse.Namespace) -> int:
+def _reexec_in_kit(kit_dir: Path, raw_argv: Sequence[str], env: Mapping[str, str]) -> None:
+    """Replace the current process with ``daily_cli`` running from the freshly checked-out kit."""
+    os.chdir(kit_dir)
+    os.execvpe(
+        sys.executable,
+        [sys.executable, "-m", "mem_eval_workbench.cli.daily_cli", *raw_argv],
+        dict(env),
+    )
+
+
+def _bootstrap_routine_kit(
+    ns: argparse.Namespace,
+    runtime_cfg: DailyRuntimeConfig,
+    raw_argv: Sequence[str],
+) -> dict[str, str]:
+    from mem_eval_workbench.daily.routine_sources import (
+        KIT_REEXEC_ENV,
+        prepare_routine_kit,
+        reexec_env_for_kit,
+    )
+
+    if not ns.routine_code or os.getenv(KIT_REEXEC_ENV) == "1":
+        return {}
+    kit_info = prepare_routine_kit(ns.routine_code, runtime_cfg.bench_root)
+    target_kit = Path(kit_info["checkout_dir"]).resolve()
+    current_kit = runtime_cfg.kit_root.resolve()
+    if target_kit != current_kit:
+        short_sha = kit_info["commit"][:12]
+        print(
+            f"[routine-kit] 已拉取评测工具 {kit_info['ref']}@{short_sha}，切换执行目录",
+            flush=True,
+        )
+        reexec_env = reexec_env_for_kit(os.environ, target_kit, kit_info["commit"], current_kit)
+        _reexec_in_kit(target_kit, raw_argv, reexec_env)
+    return {
+        KIT_REEXEC_ENV: "1",
+        "MINI8_KIT": str(target_kit),
+        "MINI8_KIT_REV": kit_info["commit"],
+    }
+
+
+def _cmd_run(ns: argparse.Namespace, raw_argv: Sequence[str] = ()) -> int:
     from mem_eval.common.timefmt import now_shanghai
     from mem_eval_workbench.daily.runner import DailyRunOptions, run_daily_suite
     from mem_eval_workbench.daily.suite_config import load_suite_config
@@ -173,12 +215,13 @@ def _cmd_run(ns: argparse.Namespace) -> int:
     )
     if ns.routine_code and (ns.sut_repo or ns.sut_ref or ns.sut_mr or ns.suite_config):
         raise ValueError("定时任务的代码配置不能用命令行参数覆盖")
+    kit_updates = _bootstrap_routine_kit(ns, runtime_cfg, raw_argv)
     sut_updates = _build_sut_source_env(ns, runtime_cfg)
     local_defaults = merge_local_env_defaults(
         os.environ,
         load_bench_local_env(runtime_cfg.bench_root, base_env=os.environ),
     )
-    updates, unset = runtime_cfg.to_env_overlay(extra_updates=sut_updates)
+    updates, unset = runtime_cfg.to_env_overlay(extra_updates={**sut_updates, **kit_updates})
     merged_updates = {**local_defaults, **updates}
     with scoped_daily_env(merged_updates, unset=unset) as active_env:
         suite = load_suite_config(
@@ -304,13 +347,14 @@ def _cmd_reporting(ns: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse ``mem-daily`` arguments and execute the selected subcommand."""
     parser = _build_parser()
+    raw_argv = list(argv) if argv is not None else list(sys.argv[1:])
     try:
         ns = parser.parse_args(list(argv) if argv is not None else None)
     except SystemExit as exc:
         return int(exc.code) if isinstance(exc.code, int) else int(ExitCode.CONFIG_ERROR)
     try:
         if ns.command == "run":
-            return _cmd_run(ns)
+            return _cmd_run(ns, raw_argv)
         if ns.command == "target":
             return _cmd_target(ns)
         if ns.command == "prune":

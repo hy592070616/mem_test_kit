@@ -371,12 +371,20 @@ def _select_checkout_target(
 
 
 def materialize_checkout(
-    bench: Path, mirror_dir: Path, commit: str, *, required_path: str = "jiuwen_memory/api"
+    bench: Path,
+    mirror_dir: Path,
+    commit: str,
+    *,
+    required_path: str = "jiuwen_memory/api",
+    checkout_group: str = "",
 ) -> Path:
     """Create or reuse an immutable detached checkout for ``commit``."""
-    checkouts_root = bench / "env" / "sut-checkouts"
-    if required_path != "jiuwen_memory/api":
+    if checkout_group:
+        checkouts_root = bench / "env" / checkout_group / mirror_dir.stem
+    elif required_path != "jiuwen_memory/api":
         checkouts_root = bench / "env" / "competitor-checkouts" / mirror_dir.stem
+    else:
+        checkouts_root = bench / "env" / "sut-checkouts"
     checkouts_root.mkdir(parents=True, exist_ok=True)
     lock_path = checkouts_root / ".checkout.lock"
     with lock_path.open("a", encoding="utf-8") as lock:
