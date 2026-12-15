@@ -22,7 +22,12 @@ from mem_eval.common.atomic_io import atomic_write_json, file_lock
 from mem_eval.common.timefmt import SHANGHAI_TZ
 from mem_eval_workbench.daily.routine_origin import PLAN_DAILY, PLAN_IDS, PLAN_WEEKLY
 from mem_eval_workbench.daily.routine_sources import default_competitors, validate_code
-from mem_eval_workbench.server.config import DEFAULT_SUT_REF, DEFAULT_SUT_REPO
+from mem_eval_workbench.server.config import (
+    DEFAULT_KIT_REF,
+    DEFAULT_KIT_REPO,
+    DEFAULT_SUT_REF,
+    DEFAULT_SUT_REPO,
+)
 from mem_eval_workbench.server.errors import ConflictError, NotFoundError
 from mem_eval_workbench.server.services import routine_migration, sampling_service
 
@@ -76,6 +81,8 @@ def default_plan(spec: PlanSpec, available_targets: list[dict[str, Any]] | None 
         "deadline_at": spec.default_deadline,
         "targets": [t["id"] for t in (available_targets or []) if t.get("enabled")],
         "sample": _initial_sample(spec),
+        "kit_repo": DEFAULT_KIT_REPO,
+        "kit_ref": DEFAULT_KIT_REF,
         "sut_repo": DEFAULT_SUT_REPO,
         "sut_ref": DEFAULT_SUT_REF,
         "competitors": default_competitors(),
@@ -129,7 +136,7 @@ def _load_saved_plans(root: Path) -> tuple[dict[str, dict[str, Any]], bool]:
     version = doc.get("schema_version")
     raw = doc.get("plans")
     if (
-        version not in (1, 2)
+        version not in (1, 2, 3)
         or not isinstance(raw, dict)
         or not all(isinstance(raw.get(pid), dict) for pid in PLAN_IDS)
     ):
@@ -139,7 +146,7 @@ def _load_saved_plans(root: Path) -> tuple[dict[str, dict[str, Any]], bool]:
     elif any("sample" not in raw[pid] for pid in PLAN_IDS):
         raise ValueError("定时任务缺少选题配置")
     plans = {pid: routine_migration.convert_code(raw[pid]) for pid in PLAN_IDS}
-    return plans, version == 1 or any(plans[pid] != raw[pid] for pid in PLAN_IDS)
+    return plans, version < 3 or any(plans[pid] != raw[pid] for pid in PLAN_IDS)
 
 
 def _merge(saved: Mapping[str, dict[str, Any]], available_targets: list | None) -> dict:
@@ -156,13 +163,15 @@ def _write_plans(root: Path, plans: Mapping[str, dict[str, Any]]) -> None:
     rows = {
         pid: {
             "sample": _initial_sample(plan_spec(pid)),
+            "kit_repo": DEFAULT_KIT_REPO,
+            "kit_ref": DEFAULT_KIT_REF,
             "competitors": default_competitors(),
             **cfg,
         }
         for pid, cfg in plans.items()
     }
     _merge(rows, None)
-    atomic_write_json(root / PLANS_FILENAME, {"schema_version": 2, "plans": rows})
+    atomic_write_json(root / PLANS_FILENAME, {"schema_version": 3, "plans": rows})
 
 
 def load_plans(reports_root: Path, *, available_targets: list | None = None) -> dict:

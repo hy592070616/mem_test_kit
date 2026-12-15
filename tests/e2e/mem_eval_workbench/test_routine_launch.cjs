@@ -271,14 +271,17 @@ test("unsaved edits never override the persisted plan, including after a failed 
   assert.equal(await code.locator(".routine-code-row").count(), 4);
   assert.equal(await code.locator("button, input[type=checkbox]").count(), 0);
   const field = name => code.locator(`input[name="${name}"]`);
-  for (const name of ["kit_repo", "kit_commit"]) assert.ok(await field(name).evaluate(el => el.readOnly));
-  assert.equal(await field("kit_repo").inputValue(), data.kit_source.repo_url);
-  assert.equal(await field("kit_commit").inputValue(), data.kit_source.commit);
+  for (const name of ["kit_repo", "kit_ref"]) assert.equal(await field(name).evaluate(el => el.readOnly), false);
+  assert.equal(await field("kit_repo").inputValue(), daily.kit_repo);
+  assert.equal(await field("kit_ref").inputValue(), daily.kit_ref);
+  assert.equal(await field("resurface_ref").inputValue(), daily.competitors.resurface.ref);
+  assert.equal(await field("mnemotree_ref").inputValue(), daily.competitors.mnemotree.ref);
   assert.equal(await page.locator(".workbench-version").textContent(), data.kit_source.commit.slice(0, 8));
+  await field("kit_ref").fill("feat/kit-next");
   await field("sut_repo").fill(fork);
   await field("sut_ref").fill("feature/next");
-  await field("resurface_commit").fill("a".repeat(40));
-  await field("mnemotree_commit").fill("b".repeat(40));
+  await field("resurface_ref").fill("dev/resurface");
+  await field("mnemotree_ref").fill("b".repeat(40));
   const run = page.locator('[data-routine-run="daily"]');
   const sample = page.locator("#routine-samples");
   await sample.locator('[data-all="false"]').click();
@@ -296,14 +299,16 @@ test("unsaved edits never override the persisted plan, including after a failed 
   await page.locator("#routine-editor-save").click();
   await summary.getByText("300 题", {exact: true}).waitFor();
   await page.locator('[data-routine-edit="daily"]').click();
-  for (const name of ["kit_repo", "kit_commit", "kit_source", "update_kit", "update_competitors"]) {
+  for (const name of ["kit_commit", "kit_source", "update_kit", "update_competitors"]) {
     assert.equal(Object.hasOwn(saved, name), false);
   }
+  assert.equal(saved.kit_ref, "feat/kit-next");
   assert.equal(saved.sut_repo, fork);
   assert.equal(saved.sut_ref, "feature/next");
+  assert.equal(await field("kit_ref").inputValue(), "feat/kit-next");
   assert.equal(await field("sut_repo").inputValue(), fork);
-  assert.equal(await field("resurface_commit").inputValue(), "a".repeat(40));
-  assert.equal(await field("mnemotree_commit").inputValue(), "b".repeat(40));
+  assert.equal(await field("resurface_ref").inputValue(), "dev/resurface");
+  assert.equal(await field("mnemotree_ref").inputValue(), "b".repeat(40));
   assert.equal(await sample.locator("input:checked").count(), 1);
   assert.ok(await sample.locator('[data-group="perltqa_zh"]').isChecked());
   await run.click();

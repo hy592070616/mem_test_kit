@@ -29,6 +29,53 @@ from mem_eval_workbench.server.services.report_projection import (
 STATE_FILENAME = ".daily-trigger-state.json"
 LOCK_FILENAME = ".daily-trigger.lock"
 _CLOCK_HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+_RESOLVED_CODE_ORDER = ("kit", "agent_memory", "resurface", "mnemotree")
+
+
+def load_resolved_code(
+    day_dir: Path,
+    suite_meta: Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, str]]:
+    """Read and normalize ``resolved-code.json`` (or ``suite.json`` fallback) for a batch."""
+    raw = _read_json_safe(day_dir / ".console-suite" / "resolved-code.json")
+    if not isinstance(raw, Mapping):
+        fallback = (suite_meta or {}).get("resolved_code")
+        raw = fallback if isinstance(fallback, Mapping) else {}
+    ordered_keys = [key for key in _RESOLVED_CODE_ORDER if key in raw] + sorted(
+        key for key in raw if key not in _RESOLVED_CODE_ORDER
+    )
+    out: dict[str, dict[str, str]] = {}
+    for key in ordered_keys:
+        row = raw.get(key)
+        if not isinstance(row, Mapping):
+            continue
+        repo_url = str(row.get("repo_url") or "").strip()
+        ref = str(row.get("ref") or row.get("commit") or "").strip()
+        commit = str(row.get("commit") or "").strip()
+        if not (repo_url or commit):
+            continue
+        out[str(key)] = {
+            "repo_url": repo_url,
+            "repo_label": short_repo_label(repo_url) if repo_url else "",
+            "ref": ref,
+            "commit": commit,
+            "short_commit": str(row.get("short_commit") or commit[:12])[:12],
+        }
+    return out
+
+
+def apply_resolved_commits_to_targets(
+    targets: Sequence[dict[str, Any]],
+    resolved_code: Mapping[str, Mapping[str, str]],
+) -> None:
+    """Fill missing target ``commit`` fields from batch-level ``resolved_code``."""
+    for target in targets:
+        if target.get("commit"):
+            continue
+        subject_id = str(target.get("subject_id") or "").strip()
+        row = resolved_code.get(subject_id)
+        if row and row.get("short_commit"):
+            target["commit"] = row["short_commit"]
 
 
 def _read_json_safe(path: Path) -> Any:
@@ -345,14 +392,22 @@ def get_daily_run_status(
         batch_id = ""
     log_path = None
     targets: list[dict[str, Any]] = []
+    resolved_code: dict[str, dict[str, str]] = {}
     batch_dir = root / batch_id
     if batch_id and not batch_dir.is_symlink() and batch_dir.is_dir():
         log = batch_dir / "daily-trigger.log"
         if not log.is_symlink():
             log_path = log
+        resolved_code = load_resolved_code(batch_dir)
         targets = _collect_active_targets(
             batch_dir, batch_id=batch_id, active=active, state_dict=state_dict
         )
+        apply_resolved_commits_to_targets(targets, resolved_code)
+    sut_source = dict(state_dict.get("sut_source") or {})
+    agent_resolved = resolved_code.get("agent_memory") or {}
+    if not sut_source.get("commit") and agent_resolved.get("commit"):
+        sut_source["commit"] = agent_resolved["commit"]
+        sut_source["short_commit"] = agent_resolved["short_commit"]
     started_at = str(state_dict.get("started_at") or "")
     deadline_at = str(state_dict.get("deadline_at") or "")
     started_ep = parse_iso_epoch(started_at)
@@ -384,7 +439,8 @@ def get_daily_run_status(
         "is_sweep": bool(state_dict.get("is_sweep", False)),
         "question_count": state_dict.get("question_count"),
         "targeted": bool(state_dict.get("targeted")),
-        "sut_source": dict(state_dict.get("sut_source") or {}),
+        "sut_source": sut_source,
+        "resolved_code": resolved_code,
         "cache": aggregate_cache(targets),
         "targets": targets,
         "log_tail": tail_text(log_path) if active else "",
@@ -399,21 +455,34 @@ def get_daily_run_status(
 def resolve_batch_sut_source(
     suite_meta: Mapping[str, Any],
     targets: list[dict[str, Any]],
+    *,
+    resolved_code: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, str]:
     """Assemble normalized ``sut_source`` metadata for a daily batch summary."""
     meta_src = suite_meta["sut_source"] if isinstance(suite_meta.get("sut_source"), Mapping) else {}
+    agent_resolved = (resolved_code or {}).get("agent_memory") or {}
     agent_targets = [t for t in targets if t.get("subject_id") == "agent_memory"]
     src_t = agent_targets[0] if agent_targets else (targets[0] if targets else {})
     repo_url = str(
-        meta_src.get("repo_url") or suite_meta.get("sut_repo") or src_t.get("repository") or ""
+        meta_src.get("repo_url")
+        or suite_meta.get("sut_repo")
+        or agent_resolved.get("repo_url")
+        or src_t.get("repository")
+        or ""
     ).strip()
     ref = str(
-        meta_src.get("ref") or suite_meta.get("sut_ref") or src_t.get("sut_ref") or ""
+        meta_src.get("ref")
+        or suite_meta.get("sut_ref")
+        or agent_resolved.get("ref")
+        or src_t.get("sut_ref")
+        or ""
     ).strip()
     sut_mr = str(
         meta_src.get("sut_mr") or suite_meta.get("sut_mr") or src_t.get("sut_mr") or ""
     ).strip()
-    commit = str(meta_src.get("commit") or src_t.get("commit") or "").strip()
+    commit = str(
+        meta_src.get("commit") or agent_resolved.get("commit") or src_t.get("commit") or ""
+    ).strip()
     repo_label = str(meta_src.get("repo_label") or (short_repo_label(repo_url) if repo_url else ""))
     return {
         "repo_url": repo_url,

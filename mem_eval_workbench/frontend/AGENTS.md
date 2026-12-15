@@ -25,7 +25,7 @@
 - `main.js` 中新增懒加载页面（`import("./pages/...")`）必须同步加入 `PREFETCH_MODULES`，空闲时以 `modulepreload` 预取。
 - 任务列表依赖由入口预加载，定时任务编辑器与选题组件按需导入。一级菜单的嵌套依赖在 `MENU_DEPENDENCIES` 登记，`components/page-data.js` 在路由切换时并行发起只读请求。
 - 首次进入任务列表且页面可见时，空闲预取其他菜单的只读数据，省流量模式跳过。预取数据只在内存留存 30 秒，切页取消未完成的请求，写操作使缓存失效。记忆检视只预取默认已完成任务的索引，仍按任务与 scope 取详情。
-- 任务总表下方和发起评测的日评、周评入口共用定时任务面板。评测工具行只读，使用服务端与页头共用的仓库和提交信息。立即运行只提交计划 ID，未保存的修改仅保留在编辑区。日评、周评和自定义评测使用同一套可编辑的选题组件。「按数据集」中 LoCoMo Refined 只显示一行，开关控制是否选用，题量选择器控制同一数据源的选题范围。
+- 任务总表下方和发起评测的日评、周评入口共用定时任务面板。评测工具、Agent Memory、Resurface 和 mnemotree 四行均支持配置 HTTPS 代码仓与分支名或 Commit ID（默认分别跟踪 `master`、`mem2.0`、`main`、`main`）。立即运行只提交计划 ID，未保存的修改仅保留在编辑区。日评、周评和自定义评测使用同一套可编辑的选题组件。「按数据集」中 LoCoMo Refined 只显示一行，开关控制是否选用，题量选择器控制同一数据源的选题范围。
 - 运行中任务的轮询必须在 `document.hidden` 时暂停，并在路由 cleanup（`state.activeInspectorCleanup` 等）中清除定时器。
 - 改动后必须执行 `node --check`（覆盖全部 `.js`/`.mjs`）与 `node --test tests/unit/mem_eval_workbench/frontend/test_*.mjs`。
 - 进度刷新保留焦点、展开状态和已选报告。仅对可信渲染器生成的内容调用 `refreshMarkup`。内存视图缓存最多保留最近使用的 32 项。

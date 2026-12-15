@@ -625,7 +625,7 @@ def test_saved_schedule_migration_freezes_selection_and_preserves_history(
     plans = routine_plans.load_plans(tmp_path)
     stored = path.read_text()
     assert "sampling_preset" not in stored
-    assert json.loads(stored)["schema_version"] == 2
+    assert json.loads(stored)["schema_version"] == 3
     assert routine_plans.load_plans(tmp_path) == plans
     assert path.read_text() == stored
     assert plans["daily"]["last_triggered_date"] == "2026-12-14"
@@ -715,6 +715,53 @@ def test_routine_plan_safe_defaults() -> None:
     for cfg in (daily_default, weekly_default):
         assert not cfg["enabled"]
         assert "update_kit" not in cfg and "update_competitors" not in cfg
-        assert all(source["commit"] for source in cfg["competitors"].values())
+        assert cfg["kit_repo"].startswith("https://")
+        assert cfg["kit_ref"] == "master"
+        assert all(source["ref"] == "main" for source in cfg["competitors"].values())
     assert daily_default["deadline_at"] == "08:00"
     assert weekly_default["deadline_at"] == ""
+
+
+def test_resolved_code_backfills_batch_and_live_commits(tmp_path: Path) -> None:
+    day = tmp_path / "2026-12-15"
+    meta_dir = day / ".console-suite"
+    meta_dir.mkdir(parents=True)
+    kit_sha, am_sha, rs_sha = "1" * 40, "2" * 40, "3" * 40
+    am_url = "https://gitcode.com/openJiuwen/agent-memory.git"
+    suite_doc = {
+        "batch_id": "2026-12-15",
+        "sut_source": {"repo_url": am_url, "ref": "mem2.0", "commit": "", "short_commit": ""},
+    }
+    (meta_dir / "suite.json").write_text(json.dumps(suite_doc), encoding="utf-8")
+    resolved_doc = {
+        "kit": {
+            "repo_url": "https://github.com/xy3pe/mem_test_kit.git",
+            "ref": "master",
+            "commit": kit_sha,
+        },
+        "agent_memory": {"repo_url": am_url, "ref": "mem2.0", "commit": am_sha},
+        "resurface": {
+            "repo_url": "https://github.com/lilysttail/Resurface.git",
+            "ref": "main",
+            "commit": rs_sha,
+        },
+    }
+    (meta_dir / "resolved-code.json").write_text(json.dumps(resolved_doc), encoding="utf-8")
+    for folder, sid in (("am-base", "agent_memory"), ("rs-def", "resurface")):
+        tdir = day / folder
+        tdir.mkdir()
+        spec = {"target_id": folder, "subject": {"subject_id": sid, "subject_name": sid}}
+        (tdir / "run-spec.json").write_text(json.dumps(spec), encoding="utf-8")
+    detail = daily_index.get_daily_run_detail(tmp_path, "2026-12-15")
+    assert detail["sut_source"]["commit"] == am_sha
+    assert detail["sut_source"]["short_commit"] == am_sha[:12]
+    assert list(detail["resolved_code"]) == ["kit", "agent_memory", "resurface"]
+    assert detail["resolved_code"]["kit"]["short_commit"] == kit_sha[:12]
+    assert detail["resolved_code"]["kit"]["repo_label"] == "xy3pe/mem_test_kit"
+    commits_by_subj = {row["subject_id"]: row["commit"] for row in detail["targets"]}
+    assert commits_by_subj == {"agent_memory": am_sha[:12], "resurface": rs_sha[:12]}
+    state_doc = {"status": "running", "batch_id": "2026-12-15", "sut_source": {"ref": "mem2.0"}}
+    (tmp_path / daily_live.STATE_FILENAME).write_text(json.dumps(state_doc), encoding="utf-8")
+    live = daily_live.get_daily_run_status(tmp_path)
+    assert live["sut_source"]["commit"] == am_sha
+    assert live["resolved_code"]["resurface"]["short_commit"] == rs_sha[:12]

@@ -3,12 +3,33 @@ import test from "node:test";
 import { renderRoutinePanel } from "../../../../mem_eval_workbench/frontend/js/pages/tasks-routines.js";
 import { launchModes, runStatusHtml, planBadges } from "../../../../mem_eval_workbench/frontend/js/components/routine-plans.js";
 import { editorHtml } from "../../../../mem_eval_workbench/frontend/js/components/routine-editor.js";
+import { renderResolvedCodeHtml } from "../../../../mem_eval_workbench/frontend/js/pages/suite-detail.js";
+import { renderSuiteRows } from "../../../../mem_eval_workbench/frontend/js/pages/tasks-list-render.js";
 
 const plansResp = {
   kit_source: { repo_url: "https://github.com/example/kit.git", commit: "a".repeat(40) },
   plans: [
-    { id: "daily", label: "工作日日评", enabled: true, question_count: 422, next_trigger_at: "2026-12-15T00:00:00+08:00", deadline_at: "08:00", targets: ["a", "b"] },
-    { id: "weekly_locomo", label: "每周评测", enabled: false, deadline_at: "", sut_ref: "<branch>", targets: ["b", "c"] },
+    {
+      id: "daily",
+      label: "工作日日评",
+      enabled: true,
+      question_count: 422,
+      next_trigger_at: "2026-12-15T00:00:00+08:00",
+      deadline_at: "08:00",
+      kit_repo: "https://github.com/xy3pe/mem_test_kit.git",
+      kit_ref: "master",
+      targets: ["a", "b"],
+    },
+    {
+      id: "weekly_locomo",
+      label: "每周评测",
+      enabled: false,
+      deadline_at: "",
+      kit_repo: "https://github.com/xy3pe/mem_test_kit.git",
+      kit_ref: "master",
+      sut_ref: "<branch>",
+      targets: ["b", "c"],
+    },
   ],
   available_targets: [{ id: "c", profile_id: "custom" }],
 };
@@ -23,13 +44,18 @@ test("compact controls run a saved plan independently of the timer switch", () =
   assert.match(form, /定时器.*运行方案.*代码配置.*题集配置.*保存设置/s);
   assert.match(form, /type="checkbox" name="routine_target"/);
   assert.doesNotMatch(form, /<select|preset|update_kit|update_competitors|官方仓库/);
-  assert.match(form, /name="kit_repo"[^>]*readonly.*name="kit_commit"[^>]*readonly/s);
-  assert.match(form, /name="sut_ref".*name="resurface_commit".*name="mnemotree_commit"/s);
+  assert.match(form, /name="kit_repo"[^>]*required.*name="kit_ref"[^>]*required/s);
+  assert.doesNotMatch(form, /readonly|只读|pattern="/);
+  assert.match(form, /name="sut_ref".*name="resurface_ref".*name="mnemotree_ref"/s);
 });
 
-test("unavailable tool version blocks running but still allows editing", () => {
-  const html = renderRoutinePanel({ plansResp: {...plansResp, kit_source: {}}, liveStatus: {active: false} });
-  assert.match(html, /无法读取评测工具提交 ID/);
+test("missing plan kit config blocks running that plan while still allowing editing", () => {
+  const broken = {
+    ...plansResp,
+    plans: plansResp.plans.map(p => (p.id === "daily" ? { ...p, kit_repo: "", kit_ref: "" } : p)),
+  };
+  const html = renderRoutinePanel({ plansResp: broken, liveStatus: { active: false } });
+  assert.match(html, /缺少评测工具代码配置/);
   assert.match(html, /data-routine-run="daily"[^>]*disabled/);
   assert.match(html, /data-routine-edit="daily"[^>]*>编辑/);
 });
@@ -60,4 +86,36 @@ test("launcher exposes all modes and never silently falls back to a different pl
   assert.match(nav, /自定义评测.*工作日日评.*每周评测/s);
   assert.match(nav, /plan=weekly_locomo" aria-current="page"/);
   assert.match(launchModes(null, ""), /加载失败/);
+});
+
+test("resolved code commit IDs render cleanly for branch-tracked and SHA-pinned repos", () => {
+  const kitSha = "1234567890ab" + "0".repeat(28);
+  const amSha = "abcdef123456" + "0".repeat(28);
+  const rsSha = "fedcba654321" + "0".repeat(28);
+  const resolved = {
+    kit: { repo_url: "https://github.com/xy3pe/mem_test_kit.git", ref: "master", commit: kitSha, short_commit: kitSha.slice(0, 12) },
+    agent_memory: { repo_url: "https://gitcode.com/openJiuwen/agent-memory.git", ref: "mem2.0", commit: amSha, short_commit: amSha.slice(0, 12) },
+    resurface: { repo_url: "https://github.com/lilysttail/Resurface.git", ref: rsSha.slice(0, 10), commit: rsSha, short_commit: rsSha.slice(0, 12) },
+  };
+  const html = renderResolvedCodeHtml(resolved);
+  assert.match(html, /评测工具 <code>master @ 1234567890ab<\/code>/);
+  assert.match(html, /Agent Memory <code>mem2\.0 @ abcdef123456<\/code>/);
+  assert.match(html, /Resurface <code>fedcba654321<\/code>/);
+  assert.match(html, new RegExp(kitSha));
+  const rowHtml = renderSuiteRows(
+    {
+      batch_id: "2026-12-15",
+      status: "running",
+      active: true,
+      completed_targets: 0,
+      total_targets: 4,
+      report_count: 0,
+      sut_source: { repo_label: "openJiuwen/agent-memory", ref: "mem2.0", short_commit: amSha.slice(0, 12) },
+      resolved_code: resolved,
+      targets: [],
+    },
+    [],
+  );
+  assert.match(rowHtml, /mem2\.0 · abcdef123456/);
+  assert.match(rowHtml, /工具 1234567890ab/);
 });

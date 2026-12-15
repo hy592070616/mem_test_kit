@@ -9,6 +9,11 @@ COMMITS: dict[str, str] = {
     "mnemotree": "6571649e7006bc30c721f708ca3336fbd9a9f196",
     "starwing": "66e299e027d4b57c57ce60a784b14627e699d4b9",
 }
+BRANCHES: dict[str, str] = {
+    "resurface": "main",
+    "mnemotree": "main",
+    "starwing": "main",
+}
 REPOSITORIES: dict[str, str] = {
     "resurface": "https://github.com/lilysttail/Resurface.git",
     "mnemotree": "https://github.com/kurcontko/mnemotree.git",
@@ -44,4 +49,4 @@ def native_semantics(kind: str) -> dict[str, Any]:
     }
 
 
-__all__ = ["COMMITS", "REPOSITORIES", "native_semantics"]
+__all__ = ["BRANCHES", "COMMITS", "REPOSITORIES", "native_semantics"]

@@ -262,8 +262,11 @@ def _spawn_batch(
     atomic_write_json(suite_meta_dir / "suite.json", meta, mode=0o644)
     env = daily_process.build_daily_spawn_env(context, root, deadline_at=deadline_at)
     if context.routine_plan:
+        from mem_eval_workbench.daily.routine_sources import KIT_REEXEC_ENV
+
         env["MINI8_KIT"] = str(context.kit.resolve())
-        env["MINI8_KIT_REV"] = payload["routine_code"]["kit"]["commit"]
+        env.pop("MINI8_KIT_REV", None)
+        env.pop(KIT_REEXEC_ENV, None)
     elif "update_competitors" in payload:
         env["DAILY_UPDATE_COMPETITORS"] = str(bool(payload["update_competitors"])).lower()
     cmd = daily_process.build_daily_cli_cmd(

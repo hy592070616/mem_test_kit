@@ -11,6 +11,8 @@ DEFAULT_LLM_ENDPOINT = "https://llm.example.invalid/v1"
 DEFAULT_LLM_MODEL = "DeepSeek-V4.1-Flash-1017"
 DEFAULT_EMBED_ENDPOINT = "http://127.0.0.1:11434/v1"
 DEFAULT_EMBED_MODEL = "bge-m3:567m"
+DEFAULT_KIT_REPO = "https://github.com/xy3pe/mem_test_kit.git"
+DEFAULT_KIT_REF = "master"
 DEFAULT_SUT_REPO = "https://gitcode.com/openJiuwen/agent-memory.git"
 DEFAULT_SUT_REF = "mem2.0"
 
