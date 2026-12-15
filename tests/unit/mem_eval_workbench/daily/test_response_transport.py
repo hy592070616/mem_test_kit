@@ -544,6 +544,31 @@ class ResponseTransportPoolPerfTests(unittest.TestCase):
         self.assertEqual(code2, 400)
         self.assertEqual(non_retry_attempts[0], 1)
 
+    def test_provider_keys_file_missing_reuses_cached_pool_and_logs_warning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            keys_path = Path(tmp) / "keys.txt"
+            keys_path.write_text("key-a\nkey-b\n", encoding="utf-8")
+            env = {"MINI8_PROVIDER_KEYS_FILE": str(keys_path), "API_KEY": "fallback-key"}
+            # pylint: disable=protected-access
+            cache_db._KEY_FILE_CACHE.clear()
+            cache_db._KEY_FILE_WARNED.clear()
+            first = cache_db.load_llm_api_keys(env)
+            self.assertEqual(first, ("key-a", "key-b", "fallback-key"))
+
+            keys_path.unlink()
+            with self.assertLogs(cache_db.__name__, level="WARNING") as cm:
+                reused = cache_db.load_llm_api_keys(env)
+            self.assertEqual(reused, ("key-a", "key-b", "fallback-key"))
+            self.assertTrue(any("reusing 2 cached key(s)" in msg for msg in cm.output))
+
+            never_seen = Path(tmp) / "missing.txt"
+            with self.assertLogs(cache_db.__name__, level="WARNING") as cm2:
+                fallback = cache_db.load_llm_api_keys(
+                    {"MINI8_PROVIDER_KEYS_FILE": str(never_seen), "API_KEY": "only-one"}
+                )
+            self.assertEqual(fallback, ("only-one",))
+            self.assertTrue(any("falling back to single-key" in msg for msg in cm2.output))
+
 
 if __name__ == "__main__":
     unittest.main()
