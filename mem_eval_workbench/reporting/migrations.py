@@ -127,6 +127,7 @@ def is_smoke_run(
 
 def _normalize_question_row(row: Mapping[str, Any], primary_cutoff: int) -> dict[str, Any]:
     out = dict(row)
+    out["failed_add_count"] = _parse_int_opt(out.get("failed_add_count")) or 0
     top_k = _parse_int_opt(out.get("top_k"))
     if top_k is None:
         top_k = _parse_int_opt(out.get("cutoff"))
@@ -177,6 +178,12 @@ def normalize_daily_report(doc: Mapping[str, Any]) -> dict[str, Any]:
 
     pc = _parse_int_opt(s3.get("primary_cutoff")) or _parse_int_opt(s2.get("primary_cutoff")) or 50
     s3["primary_cutoff"] = pc
+    if isinstance(s3.get("overall_accuracy"), Mapping):
+        s3["overall_accuracy"] = {
+            "degraded_questions": 0,
+            "degraded_mean_score": None,
+            **s3["overall_accuracy"],
+        }
     s2.setdefault("primary_cutoff", pc)
     if not isinstance(s2.get("cutoffs"), list):
         s2["cutoffs"] = [pc]

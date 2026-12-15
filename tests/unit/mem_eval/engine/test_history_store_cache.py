@@ -170,6 +170,30 @@ def _make_bundle(history_id: str = "h1", query_id: str = "q1") -> SelectedBenchm
 
 
 class HistoryStoreCacheTests(unittest.TestCase):
+    def test_degraded_build_cannot_publish_or_move_its_backend(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            backend = root / "backend-data"
+            backend.mkdir()
+            build = root / "artifacts" / history_build_path("h1")
+            build.parent.mkdir(parents=True)
+            build.write_text(
+                '{"history_id":"h1","history_status":"degraded","failed_add_count":1,"key2ids":{}}'
+            )
+            request = PublishSnapshotRequest(
+                construction_fingerprint="partial",
+                sut_commit="commit",
+                backend_image="image",
+                source_run_id="run",
+                run_dir=root,
+                backend_data_dir=backend,
+                expected_history_ids=("h1",),
+                policy=HistoryStoreReusePolicy(mode="read-write", min_free_gb=0.0),
+                move_backend_data=True,
+            )
+            self.assertIsNone(publish_snapshot(root / "cache", request))
+            self.assertTrue(backend.is_dir())
+
     def test_construction_fingerprint_invariant_to_retrieval_and_sensitive_to_construction(
         self,
     ) -> None:

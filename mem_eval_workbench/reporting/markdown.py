@@ -322,6 +322,11 @@ def _render_s3_md(s3: Mapping[str, Any], s4: Mapping[str, Any], s5: Mapping[str,
                     f"{acc['failed_questions']} / {acc['blocked_questions']}",
                 ],
                 [
+                    "其中历史降级题数 / 均分（已计入总成绩）",
+                    f"{acc['degraded_questions']} / "
+                    f"{fmt_num(acc['degraded_mean_score'], digits=4)}",
+                ],
+                [
                     "总正确率（综合均分 / 已评题）",
                     f"{fmt_pct(acc['overall_mean_score_percent'])} "
                     f"({fmt_num(acc['overall_mean_score'], digits=4)})",
@@ -449,6 +454,9 @@ def _render_s3_md(s3: Mapping[str, Any], s4: Mapping[str, Any], s5: Mapping[str,
         key = (str(row["source_id"]), str(row["query_id"]), int(row["top_k"]))
         trow, drow = tok_map.get(key, {}), dur_map.get(key, {})
         diag_lbl = as_dict(row.get("diagnosis")).get("label", "—")
+        status = fmt_question_status(row["status"])
+        if row["failed_add_count"]:
+            status += f"（{row['failed_add_count']} 条历史消息未写入）"
         q_rows.append(
             [
                 row["index"],
@@ -456,7 +464,7 @@ def _render_s3_md(s3: Mapping[str, Any], s4: Mapping[str, Any], s5: Mapping[str,
                 f"`{row['query_id']}`",
                 fmt_task_family(row["canonical_family"] or row["raw_family"]),
                 row["top_k"],
-                fmt_question_status(row["status"]),
+                status,
                 fmt_metric_name(row["metric_name"]),
                 fmt_num(row["score"], digits=4),
                 row["result_label"],

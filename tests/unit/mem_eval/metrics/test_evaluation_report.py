@@ -59,6 +59,26 @@ def _evaluation(
     )
 
 
+@pytest.mark.parametrize("score", [0.0, 1.0])
+def test_history_rejection_keeps_actual_scores_and_retrieval(score: float) -> None:
+    clean = _evaluation("clean", "source-a", primary_metric_value=1 - score, judge_score=1 - score)
+    partial = replace(
+        _evaluation("partial", "source-a", primary_metric_value=score, judge_score=score),
+        retrieval_status="succeeded",
+        qa_status="succeeded",
+        failed_add_count=1,
+    )
+    failed = replace(partial, query_id="failed", status="failed", qa_status="failed")
+    report = build_evaluation_report([clean, partial, failed])
+    metrics = report["source_cutoffs"][0]["metrics"]
+    assert report["status_counts"] == {"succeeded": 2, "failed": 1}
+    assert metrics["formal_query_count"] == 2
+    assert metrics["degraded_history_query_count"] == 1
+    assert metrics["retrieval_query_count"] == 3
+    assert metrics["judge"]["mean_score"] == metrics["primary_score"]["value"] == 0.5
+    assert metrics["usage"]["observed_query_count"] == 3
+
+
 def test_cutoff_is_counted_in_ranked_items() -> None:
     case = _evaluation("q", "source-a")
     at_10 = replace(

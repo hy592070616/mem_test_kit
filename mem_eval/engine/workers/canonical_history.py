@@ -330,25 +330,31 @@ def _ingest_jiuwen_seeds(
     started = perf_counter()
     last_flush = started
     turns: list[dict[str, Any]] = []
+    rejected: dict[str, str] = {}
 
     def record_turn(seed: MemorySeed, wall_ms: float) -> None:
         nonlocal last_flush
-        turns.append(
-            {
-                "event_id": seed.key,
-                "session_id": seed.source_session_id,
-                "turn_id": seed.metadata["turn_id"],
-                "wall_ms": wall_ms,
-                "usage": {},
-            }
-        )
+        turn: dict[str, Any] = {
+            "event_id": seed.key,
+            "session_id": seed.source_session_id,
+            "turn_id": seed.metadata["turn_id"],
+            "wall_ms": wall_ms,
+            "usage": {},
+        }
+        if seed.key in rejected:
+            turn.update(
+                state="rejected", error_class="InvalidDialogueAction", reason=rejected[seed.key]
+            )
+        turns.append(turn)
         now = perf_counter()
-        if should_flush_running_metrics(len(turns), last_flush, now):
+        if seed.key in rejected or should_flush_running_metrics(len(turns), last_flush, now):
             write_add_metrics(ctx, "running", (now - started) * 1000.0, turns)
             last_flush = now
 
     try:
-        add_wall_ms = harness.ingest(seeds, on_turn=record_turn)
+        add_wall_ms = harness.ingest(
+            seeds, on_turn=record_turn, on_rejected_add=rejected.__setitem__
+        )
     except Exception:
         usage = collect_add_usage(ctx.output_dir / "api_audit.jsonl", {seed.key for seed in seeds})
         for turn in turns:
@@ -358,6 +364,20 @@ def _ingest_jiuwen_seeds(
         )
         raise
     return turns, add_wall_ms, (perf_counter() - started) * 1000.0
+
+
+def _history_quality(turns: list[dict[str, Any]]) -> dict[str, Any]:
+    fields = ("event_id", "session_id", "turn_id", "error_class", "reason")
+    failures = [
+        {key: turn[key] for key in fields} for turn in turns if turn.get("state") == "rejected"
+    ]
+    if not failures:
+        return {}
+    return {
+        "history_status": "degraded",
+        "failed_add_count": len(failures),
+        "failed_adds": failures,
+    }
 
 
 def run_jiuwen_history_job(
@@ -390,7 +410,15 @@ def run_jiuwen_history_job(
     usage = collect_add_usage(ctx.output_dir / "api_audit.jsonl", set(add_wall_ms))
     for turn in turns:
         turn["usage"] = usage.get(turn["event_id"], {})
-    write_add_metrics(ctx, "completed", history_wall_ms, turns, usage=sum_add_usage(turns))
+    quality = _history_quality(turns)
+    write_add_metrics(
+        ctx,
+        quality.get("history_status", "completed"),
+        history_wall_ms,
+        turns,
+        usage=sum_add_usage(turns),
+        **quality,
+    )
 
     persisted = harness.persisted_units(ctx.scope)
     observer = getattr(harness, "_observer", None)
@@ -439,6 +467,7 @@ def run_jiuwen_history_job(
             # Keep the Inspector metadata before the first large mapping.
             "persisted_unit_count": len(persisted_payloads),
             "allocation": snapshot_value(allocation),
+            **quality,
             "key2ids": key2ids_snapshot,
             "key_sessions": key_sessions,
             "persisted_units": persisted_payloads,
@@ -446,7 +475,7 @@ def run_jiuwen_history_job(
             "provenance": snapshot_value(provenance),
             "manifest_sha256": canonical_manifest_sha256(manifest),
             "add_infer": add_infer,
-            "seeded_event_count": len(seeds),
+            "seeded_event_count": len(seeds) - quality.get("failed_add_count", 0),
             "query_ids": query_ids,
         },
         indent=None,
@@ -454,12 +483,15 @@ def run_jiuwen_history_job(
     )
     write_json(
         artifact_root / history_query_index_path(ctx.history.history_id),
-        build_query_index_payload(
-            ctx.history.history_id,
-            key_sessions=key_sessions,
-            key2ids=key2ids_snapshot,
-            persisted_payloads=persisted_payloads,
-        ),
+        {
+            **quality,
+            **build_query_index_payload(
+                ctx.history.history_id,
+                key_sessions=key_sessions,
+                key2ids=key2ids_snapshot,
+                persisted_payloads=persisted_payloads,
+            ),
+        },
         indent=None,
         already_snapshotted=True,
     )

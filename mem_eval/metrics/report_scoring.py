@@ -270,6 +270,7 @@ def group_metrics(evaluations: Sequence[QueryEvaluation]) -> dict[str, Any]:
         "retrieval_query_count": len(retrieval),
         "qa_query_count": len(formal),
         "formal_query_count": len(formal),
+        "degraded_history_query_count": sum(item.failed_add_count > 0 for item in formal),
         "graded_retrieval_count": len(graded_retrieval),
         "unavailable_provenance_count": sum(
             item.provenance_status != "supported" for item in retrieval

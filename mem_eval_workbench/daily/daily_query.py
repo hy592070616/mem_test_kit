@@ -101,6 +101,7 @@ def _evaluate_cutoff(
     sessions_by_item = eval_ctx["sessions_by_item"]
     outcome = eval_ctx["outcome"]
     identity = {
+        "failed_add_count": eval_ctx.get("failed_add_count", 0),
         "query_id": eval_ctx["query"].query_id,
         "source_id": eval_ctx["source_id"],
         "history_id": eval_ctx["history_id"],
@@ -292,6 +293,7 @@ def query_job(args: Any, *, harness_factory: Callable[..., Any] = EvalHarness) -
         "source_id": source_id,
         "query_payload": query_payload,
         "protocol_id": protocol.protocol_id,
+        "failed_add_count": build_payload.get("failed_add_count", 0),
     }
     rows: dict[str, Any] = {}
     ranked_snapshot = snapshot_value(items)
@@ -306,6 +308,11 @@ def query_job(args: Any, *, harness_factory: Callable[..., Any] = EvalHarness) -
                 "ranked": ranked_snapshot[:top_k],
                 "events": events_by_item[:top_k],
                 "sessions": sessions_by_item[:top_k],
+                **(
+                    {"failed_adds": build_payload["failed_adds"]}
+                    if eval_ctx["failed_add_count"]
+                    else {}
+                ),
             }
         )
         if checkpoint.exists():

@@ -51,6 +51,7 @@ class QueryEvaluationSpec:
     execution: Any | None = None
     usage: Mapping[str, Any] | None = None
     metrics: Mapping[str, float] | None = None
+    failed_add_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -163,6 +164,7 @@ def build_query_evaluation(
         upstream_requests=int(usage.get("upstream_requests", 0)),
         latency_ms=None,
         metrics=dict(cfg.metrics or {}),
+        failed_add_count=cfg.failed_add_count,
     )
 
 
@@ -172,6 +174,7 @@ def _runtime_eval(runtime: QueryRuntime, top_k: int, **fields: Any) -> QueryEval
         query_payload=runtime.query_payload,
         history=runtime.history,
         top_k=top_k,
+        failed_add_count=runtime.build_payload.get("failed_add_count", 0),
         **fields,
     )
 

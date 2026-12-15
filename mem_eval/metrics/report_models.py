@@ -102,6 +102,7 @@ class QueryEvaluation:
     latency_ms: float | None = None
     upstream_latency_ms: float | None = None
     metrics: Mapping[str, float] = field(default_factory=dict)
+    failed_add_count: int = 0
 
     def _validate_identity_and_status(self) -> None:
         for value, name in (
@@ -156,6 +157,7 @@ class QueryEvaluation:
             raise ContractError("cache hit evaluation cannot report upstream_latency_ms")
 
     def __post_init__(self) -> None:
+        require_nonnegative_int(self.failed_add_count, "failed_add_count")
         self._validate_identity_and_status()
         require_unique_strings(self.ranked_event_ids, "ranked_event_ids")
         require_unique_strings(self.relevant_event_ids, "relevant_event_ids")

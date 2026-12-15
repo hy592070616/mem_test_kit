@@ -274,6 +274,8 @@ def accuracy_summary_for_outcomes(
     succeeded = [item for item in outcomes if item.status == "succeeded"]
     failed = [item for item in outcomes if item.status == "failed"]
     blocked = [item for item in outcomes if item.status == "blocked"]
+    degraded = [item for item in succeeded if item.failed_add_count > 0]
+    scores = [r.score for r in degraded if r.score is not None and math.isfinite(r.score)]
 
     scored_vals = [
         float(item.score)
@@ -306,6 +308,8 @@ def accuracy_summary_for_outcomes(
         "succeeded_questions": len(succeeded),
         "failed_questions": len(failed),
         "blocked_questions": len(blocked),
+        "degraded_questions": len(degraded),
+        "degraded_mean_score": round_opt(sum(scores) / len(scores) if scores else None, 6),
         "incomplete_questions": max(0, max(planned_count, len(outcomes)) - len(succeeded)),
         "overall_mean_score": round_opt(overall_mean, 6),
         "overall_mean_score_percent": round_opt(
@@ -345,6 +349,7 @@ def _dataset_accuracy_row(src: str, rows: Sequence[CutoffOutcome]) -> dict[str, 
         "metric_name": metrics[0] if len(metrics) == 1 else ", ".join(metrics),
         "planned_questions": len(rows),
         "succeeded_questions": len(valid),
+        "degraded_questions": sum(r.failed_add_count > 0 for r in valid),
         "binary_correct": src_pass,
         "binary_total": len(src_binary),
         "mean_score": round_opt(mean_v, 6),

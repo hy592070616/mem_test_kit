@@ -97,6 +97,7 @@ class CutoffOutcome:
     answer_seconds: float | None = None
     judge_seconds: float | None = None
     retrieved_contexts: tuple[Mapping[str, Any], ...] = ()
+    failed_add_count: int = 0
 
 
 @dataclass(frozen=True)

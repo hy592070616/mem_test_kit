@@ -293,6 +293,13 @@ class QACutoffReplayLoaderTests(unittest.TestCase):
         )
         self.assertEqual(len(cases), 2)
 
+    def test_replay_rejects_a_degraded_history_even_after_successful_scoring(self) -> None:
+        path = self.source / "artifacts/canonical/history-builds/history.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        _write_json(path, {**payload, "history_status": "degraded", "failed_add_count": 1})
+        with self.assertRaisesRegex(QACutoffReplayError, "degraded"):
+            load_qa_cutoff_cases(self.source, cutoffs=(1,))
+
     def test_accepts_readonly_reuse_history_build(self) -> None:
         path = self.source / "artifacts/canonical/history-builds/history.json"
         payload = json.loads(path.read_text(encoding="utf-8"))

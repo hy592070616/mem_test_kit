@@ -111,6 +111,8 @@ def _load_canonical_history_artifacts(
     build_relpath = f"canonical/history-builds/{digest}.json"
     build_path = artifact_root / build_relpath
     build_payload = read_required_json(build_path, "canonical history build artifact")
+    if build_payload.get("history_status") == "degraded" or build_payload.get("failed_add_count"):
+        raise MemoryStoreReuseError("cannot reuse a degraded history build")
     if build_payload.get("history_id") != query.history_id:
         raise MemoryStoreReuseError("source history build artifact identity is inconsistent")
     if int(build_payload.get("sample_id", -1)) != source_sample_id:
