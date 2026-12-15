@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -130,6 +131,72 @@ class SutSourceValidationTests(unittest.TestCase):
         for ref in bad_refs:
             with self.subTest(ref=ref), self.assertRaises(sut_source.SUTSourceError):
                 sut_source.normalize_ref(ref)
+
+
+class MirrorFetchTests(unittest.TestCase):
+    """Exercise Git's actual local upload-pack negotiation without accessing a network."""
+
+    def setUp(self) -> None:
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.remote = self.root / "upstream"
+        self.first = _init_sut_repo(self.remote, branch="master")
+        self.mirror = self.root / "mirror.git"
+        sut_source_git.ensure_mirror(self.mirror)
+
+    def fetch(self, ref: str) -> str:
+        return sut_source_git.fetch_commit_into_mirror(
+            self.mirror, str(self.remote), ref, allow_file_protocol=True, timeout=10
+        )
+
+    def test_next_fetch_advertises_the_previous_commit_without_fetch_head(self) -> None:
+        self.assertEqual(self.fetch("master"), self.first)
+        (self.mirror / "FETCH_HEAD").write_text("", encoding="utf-8")
+        _git(self.remote, "commit", "--allow-empty", "-qm", "next")
+        second = _git(self.remote, "rev-parse", "HEAD")
+        trace = self.root / "packets.log"
+        with patch.dict(os.environ, {"GIT_TRACE_PACKET": str(trace)}):
+            self.assertEqual(self.fetch("master"), second)
+        self.assertIn(f"have {self.first}", trace.read_text(encoding="utf-8"))
+        self.assertEqual(_git(self.mirror, "for-each-ref", "--format=%(objectname)"), second)
+
+    def test_previous_branch_name_does_not_block_a_nested_branch(self) -> None:
+        _git(self.remote, "branch", "feature")
+        self.assertEqual(self.fetch("feature"), self.first)
+        _git(self.remote, "branch", "-m", "feature", "retired")
+        _git(self.remote, "checkout", "-qb", "feature/topic")
+        _git(self.remote, "commit", "--allow-empty", "-qm", "topic")
+        topic = _git(self.remote, "rev-parse", "HEAD")
+        self.assertEqual(self.fetch("feature/topic"), topic)
+        tips = _git(self.mirror, "for-each-ref", "--format=%(objectname)").splitlines()
+        self.assertCountEqual(tips, [self.first, topic])
+
+    def test_branch_rewind_and_deletion_do_not_reuse_a_stale_tip(self) -> None:
+        _git(self.remote, "checkout", "-qb", "feature/topic")
+        _git(self.remote, "commit", "--allow-empty", "-qm", "topic")
+        topic = _git(self.remote, "rev-parse", "HEAD")
+        self.assertEqual(self.fetch("refs/heads/feature/topic"), topic)
+        _git(self.remote, "checkout", "-q", "master")
+        _git(self.remote, "branch", "-f", "feature/topic", self.first)
+        self.assertEqual(self.fetch("feature/topic"), self.first)
+        self.assertEqual(_git(self.mirror, "for-each-ref", "--format=%(objectname)"), self.first)
+        _git(self.remote, "branch", "-m", "feature/topic", "retired")
+        with self.assertRaises(sut_source_git.SUTSourceError):
+            self.fetch("feature/topic")
+
+    def test_head_tag_pr_fallback_and_sha_resolve_the_requested_commit(self) -> None:
+        _git(self.remote, "tag", "-a", "v1", "-m", "release")
+        _git(self.remote, "commit", "--allow-empty", "-qm", "next")
+        second = _git(self.remote, "rev-parse", "HEAD")
+        _git(self.remote, "update-ref", "refs/pull/7/head", second)
+        self.assertEqual(self.fetch("HEAD"), second)
+        self.assertEqual(_git(self.mirror, "for-each-ref", "--format=%(objectname)"), second)
+        self.assertEqual(self.fetch("v1"), self.first)
+        self.assertEqual(self.fetch("refs/tags/v1"), self.first)
+        self.assertEqual(self.fetch("refs/merge-requests/7/head"), second)
+        self.assertEqual(self.fetch(self.first), self.first)
+        self.assertEqual(self.fetch(second[:10]), second)
 
 
 class SutSourceIsolationTests(unittest.TestCase):
