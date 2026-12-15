@@ -58,6 +58,7 @@ _LLM_ATTEMPT_STAGES: tuple[str, ...] = (
     "dedup.single",
     "dedup.batch",
     "merge",
+    "forget",
     "answer",
     "judge",
 )
@@ -172,6 +173,7 @@ def _business_attempt_profiles(path: str | Path) -> dict[str, dict[str, int]]:
         "dedup.single": dict(construction_profile),
         "dedup.batch": dict(construction_profile),
         "merge": dict(construction_profile),
+        "forget": dict(construction_profile),
         "answer": dict(qa_profile),
         "judge": dict(qa_profile),
         "embedding": {

@@ -14,6 +14,7 @@ DEFAULT_CACHE_STAGES: tuple[str, ...] = (
     "dedup.single",
     "dedup.batch",
     "merge",
+    "forget",
     "query_rewrite",
     "answer",
     "judge",

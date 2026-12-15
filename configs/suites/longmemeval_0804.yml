@@ -70,6 +70,9 @@ memory_api:
     merge:
       target: evaluation_llm
       params: {stage: merge}
+    forget:
+      target: evaluation_llm
+      params: {stage: forget}
     rewrite:
       target: evaluation_llm
       params: {stage: query_rewrite}
@@ -122,6 +125,7 @@ memory_api:
         dedup_single_llm: dedup
         dedup_batch_llm: dedup_batch
         merge_llm: merge
+        forget_llm: forget
 
   kv_store:
     default:

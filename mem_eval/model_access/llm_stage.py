@@ -22,6 +22,7 @@ class LLMStage(str, Enum):
     DEDUP_SINGLE = "dedup.single"
     DEDUP_BATCH = "dedup.batch"
     MERGE = "merge"
+    FORGET = "forget"
     QUERY_REWRITE = "query_rewrite"
     ANSWER = "answer"
     JUDGE = "judge"
@@ -32,6 +33,7 @@ STRUCTURED_PROTOCOL_STAGES: frozenset[LLMStage] = frozenset(
         LLMStage.EXTRACT,
         LLMStage.DEDUP_SINGLE,
         LLMStage.DEDUP_BATCH,
+        LLMStage.FORGET,
     }
 )
 
@@ -50,6 +52,7 @@ _STAGE_PROFILE = {
     LLMStage.DEDUP_SINGLE: "construction",
     LLMStage.DEDUP_BATCH: "construction",
     LLMStage.MERGE: "construction",
+    LLMStage.FORGET: "construction",
     LLMStage.QUERY_REWRITE: "query_rewrite",
     LLMStage.ANSWER: "qa",
     LLMStage.JUDGE: "qa",
@@ -60,6 +63,7 @@ _STAGE_CACHE_PROFILE = {
     LLMStage.DEDUP_SINGLE: "exact-chat-v1",
     LLMStage.DEDUP_BATCH: "exact-chat-v1",
     LLMStage.MERGE: "exact-chat-v1",
+    LLMStage.FORGET: "exact-chat-v1",
     LLMStage.QUERY_REWRITE: "exact-chat-v1",
     LLMStage.ANSWER: "exact-chat-v1",
     LLMStage.JUDGE: "exact-chat-v1",
@@ -200,7 +204,7 @@ def protocol_issue(stage: LLMStage, content: str) -> str:
         parsed = _first_json_value(text)
         if parsed is None:
             return "invalid_json"
-        if stage == LLMStage.DEDUP_SINGLE and not isinstance(parsed, dict):
+        if stage in {LLMStage.DEDUP_SINGLE, LLMStage.FORGET} and not isinstance(parsed, dict):
             return "expected_json_object"
         if stage == LLMStage.DEDUP_BATCH and not isinstance(parsed, list):
             return "expected_json_array"

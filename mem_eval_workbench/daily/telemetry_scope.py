@@ -59,7 +59,7 @@ def infer_phase(stage: str, scope: Mapping[str, Any]) -> str:
         return stage
     if stage == "query_rewrite":
         return "retrieval"
-    if stage in {"extract", "dedup.single", "dedup.batch", "merge"}:
+    if stage in {"extract", "dedup.single", "dedup.batch", "merge", "forget"}:
         return "history_build"
     if explicit:
         return str(explicit)
