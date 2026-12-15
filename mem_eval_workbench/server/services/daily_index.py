@@ -14,7 +14,7 @@ from mem_eval_workbench.daily.routine_origin import PLAN_WEEKLY, batch_kind, bat
 from mem_eval_workbench.reporting.migrations import is_report_official_main, is_smoke_run
 from mem_eval_workbench.reporting.trend import build_period_trend
 from mem_eval_workbench.reporting.trend_order import config_sort_key
-from mem_eval_workbench.server.services import daily_live, report_projection
+from mem_eval_workbench.server.services import daily_live, daily_live_cache, report_projection
 from mem_eval_workbench.server.services.report_projection import read_daily_report_summary
 
 DATE_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2}-\d{2})?$")
@@ -394,15 +394,19 @@ def _build_batch_summary(
             index_entry=index_by_dir.get(sub.name),
         )
         targets.append(info)
-    if is_active:
-        planned_ids = _extract_planned_target_ids(suite_meta, active_status)
-        if planned_ids:
-            targets = daily_live.merge_planned_queued_targets(
-                targets,
-                planned_ids=planned_ids,
-                batch_id=day_dir.name,
-                suite_meta=suite_meta,
-            )
+    planned_ids = _extract_planned_target_ids(suite_meta, active_status if is_active else None)
+    if not planned_ids and index_by_dir:
+        planned_ids = [key for key in index_by_dir if key]
+    if planned_ids:
+        targets = daily_live.merge_planned_queued_targets(
+            targets,
+            planned_ids=planned_ids,
+            batch_id=day_dir.name,
+            suite_meta=suite_meta,
+            placeholder_status="queued" if is_active else "incomplete",
+        )
+        if not is_active and index_by_dir:
+            daily_live_cache.apply_index_status_to_placeholders(targets, index_by_dir)
     daily_live.apply_resolved_commits_to_targets(targets, resolved_code)
 
     trigger_source = str(suite_meta.get("trigger_source") or "daily")

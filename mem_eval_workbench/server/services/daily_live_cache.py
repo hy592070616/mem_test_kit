@@ -215,6 +215,7 @@ def _make_queued_target(
     *,
     batch_id: str,
     suite_meta: Mapping[str, Any] | None = None,
+    placeholder_status: str = "queued",
 ) -> dict[str, Any]:
     meta = suite_meta if isinstance(suite_meta, Mapping) else {}
     subject_id, subject_name, config_group = _split_planned_target_id(raw_id)
@@ -253,8 +254,8 @@ def _make_queued_target(
         ),
         "is_formal_daily": False,
         "profile_id": run_name,
-        "status": "queued",
-        "state": "queued",
+        "status": placeholder_status,
+        "state": placeholder_status,
         "is_running": False,
         "started_at": "",
         "finished_at": "",
@@ -285,8 +286,9 @@ def merge_planned_queued_targets(
     planned_ids: Sequence[str],
     batch_id: str,
     suite_meta: Mapping[str, Any] | None = None,
+    placeholder_status: str = "queued",
 ) -> list[dict[str, Any]]:
-    """Order active targets by ``planned_ids`` and append queued placeholders."""
+    """Order targets by ``planned_ids`` and append placeholders for unstarted targets."""
     if not planned_ids:
         return list(existing)
     by_exact: dict[str, dict[str, Any]] = {}
@@ -311,13 +313,21 @@ def merge_planned_queued_targets(
         if not cleaned:
             continue
         pair = _canonical_target_key(cleaned, "", "")
-        matched = by_exact.get(cleaned) or by_pair.get(pair)
+        canonical_name = f"{pair[0]}__{pair[1]}" if pair[0] and pair[1] else ""
+        matched = by_exact.get(cleaned) or by_exact.get(canonical_name) or by_pair.get(pair)
         if matched is not None:
             if id(matched) not in used_ids:
                 ordered.append(matched)
                 used_ids.add(id(matched))
             continue
-        ordered.append(_make_queued_target(cleaned, batch_id=batch_id, suite_meta=suite_meta))
+        ordered.append(
+            _make_queued_target(
+                cleaned,
+                batch_id=batch_id,
+                suite_meta=suite_meta,
+                placeholder_status=placeholder_status,
+            )
+        )
 
     for item in existing:
         if id(item) not in used_ids:
@@ -325,7 +335,49 @@ def merge_planned_queued_targets(
     return ordered
 
 
+def apply_index_status_to_placeholders(
+    targets: Sequence[dict[str, Any]],
+    index_by_dir: Mapping[str, Mapping[str, Any]],
+) -> None:
+    """Apply terminal status from ``daily-suite-index.json`` to unstarted target placeholders."""
+    if not index_by_dir:
+        return
+    by_exact: dict[str, Mapping[str, Any]] = {}
+    by_pair: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for key, row in index_by_dir.items():
+        if not isinstance(row, Mapping):
+            continue
+        for raw in (key, row.get("output_dir"), row.get("target_id")):
+            cleaned = str(raw or "").strip()
+            if cleaned:
+                by_exact[cleaned] = row
+                pair = _canonical_target_key(cleaned, "", "")
+                if pair[0] and pair[1]:
+                    by_pair[pair] = row
+    terminal = {"skipped_time_boxed", "time_boxed", "interrupted", "stopped", "failed"}
+    for target in targets:
+        if target.get("has_report") or target.get("status") not in {"queued", "incomplete"}:
+            continue
+        pair = _canonical_target_key(
+            str(target.get("target_id") or target.get("id") or ""),
+            str(target.get("subject_id") or ""),
+            str(target.get("config_group") or ""),
+        )
+        matched = (
+            by_exact.get(str(target.get("id") or ""))
+            or by_exact.get(str(target.get("target_id") or ""))
+            or by_pair.get(pair)
+        )
+        if not matched:
+            continue
+        idx_status = str(matched.get("status") or "").strip().lower()
+        if idx_status in terminal:
+            target["status"] = idx_status
+            target["state"] = idx_status
+
+
 __all__ = [
+    "apply_index_status_to_placeholders",
     "clear_live_cache_reader",
     "merge_planned_queued_targets",
     "read_live_cache_stats",

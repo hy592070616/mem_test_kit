@@ -243,3 +243,69 @@ def test_competitor_job_progress_falls_back_to_canonical_fixture_dirs(tmp_path: 
     progress = job_progress.read_job_progress(comp_dir)
     assert progress["history_build"] == {"total": 3, "succeeded": 1, "running": 0}
     assert progress["query_eval"] == {"total": 5, "succeeded": 0, "running": 0}
+
+
+def test_inactive_time_boxed_batch_retains_unstarted_planned_targets(tmp_path: Path) -> None:
+    reports_root = tmp_path / "reports"
+    batch_id = "2026-12-15"
+    batch_dir = reports_root / batch_id
+    first_dir = batch_dir / "agent_memory__baseline_top50"
+    _write_json(
+        first_dir / "run-spec.json",
+        {
+            "target_id": "agent_memory__baseline_top50",
+            "subject": {"subject_id": "agent_memory", "subject_name": "Agent Memory"},
+            "config_group": {"name": "baseline_top50", "primary_cutoff": 50},
+        },
+    )
+    _write_json(first_dir / "run-status.json", {"state": "time_boxed"})
+    _write_json(
+        batch_dir / ".console-suite" / "suite.json",
+        {
+            "batch_id": batch_id,
+            "question_count": 422,
+            "targets": [
+                "agent_memory__baseline_top50",
+                "agent_memory__infer_false_keyword_top50",
+                "resurface__default_top50",
+                "mnemotree__default_top50",
+            ],
+        },
+    )
+    _write_json(
+        batch_dir / "daily-suite-index.json",
+        {
+            "reports": [
+                {
+                    "target_id": "agent_memory__baseline_top50",
+                    "output_dir": "agent_memory__baseline_top50",
+                    "status": "time_boxed",
+                },
+                {
+                    "target_id": "agent_memory__infer_false_keyword_top50",
+                    "output_dir": "agent_memory__infer_false_keyword_top50",
+                    "status": "skipped_time_boxed",
+                },
+                {
+                    "target_id": "resurface__default_top50",
+                    "output_dir": "resurface__resurface_default_top50",
+                    "status": "skipped_time_boxed",
+                },
+            ]
+        },
+    )
+    detail = daily_index.get_daily_run_detail(reports_root, batch_id)
+    assert detail["status"] == "time_boxed"
+    assert detail["total_targets"] == 4
+    assert [t["id"] for t in detail["targets"]] == [
+        "agent_memory__baseline_top50",
+        "agent_memory__infer_false_keyword_top50",
+        "resurface__resurface_default_top50",
+        "mnemotree__mnemotree_default_top50",
+    ]
+    assert [t["status"] for t in detail["targets"]] == [
+        "time_boxed",
+        "skipped_time_boxed",
+        "skipped_time_boxed",
+        "incomplete",
+    ]
