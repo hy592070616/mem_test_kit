@@ -78,13 +78,15 @@ export function tickLiveClocks() {
     const startMs = Number(el.dataset.liveSince);
     if (!Number.isFinite(startMs)) continue;
     const secs = (now - startMs) / 1000;
-    el.textContent =
+    const next =
       el.dataset.liveFmt === "clock" ? formatClockDuration(secs) : formatElapsedSeconds(secs);
+    if (el.textContent !== next) el.textContent = next;
   }
   for (const el of main.querySelectorAll("[data-live-until]")) {
     const endMs = Number(el.dataset.liveUntil);
     if (!Number.isFinite(endMs)) continue;
-    el.textContent = formatClockDuration((endMs - now) / 1000);
+    const next = formatClockDuration((endMs - now) / 1000);
+    if (el.textContent !== next) el.textContent = next;
   }
 }
 
@@ -92,7 +94,7 @@ export function startLiveClockTicker() {
   stopLiveClockTicker();
   const main = getMain();
   if (main?.querySelector("[data-live-since], [data-live-until]")) {
-    clockTimer = setInterval(tickLiveClocks, 1000);
+    clockTimer = setInterval(tickLiveClocks, 250);
   }
 }
 

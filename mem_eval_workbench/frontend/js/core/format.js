@@ -159,6 +159,22 @@ export function formatClockDuration(secs) {
   return `${rem}s`;
 }
 
+export function resolveLiveAnchors(item, nowMs = Date.now()) {
+  const parsedStart = item?.started_at ? Date.parse(item.started_at) : Number.NaN;
+  const startMs = Number.isFinite(parsedStart)
+    ? parsedStart
+    : item?.elapsed_seconds != null && Number.isFinite(Number(item.elapsed_seconds))
+      ? Math.round(nowMs - Number(item.elapsed_seconds) * 1000)
+      : null;
+  const parsedEnd = item?.deadline_iso ? Date.parse(item.deadline_iso) : Number.NaN;
+  const endMs = Number.isFinite(parsedEnd)
+    ? parsedEnd
+    : item?.remaining_seconds != null && Number.isFinite(Number(item.remaining_seconds))
+      ? Math.round(nowMs + Number(item.remaining_seconds) * 1000)
+      : null;
+  return { startMs, endMs };
+}
+
 export function duration(t) {
   if (!t.started) return "—";
   const secs = Math.max(
