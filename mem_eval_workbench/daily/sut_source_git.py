@@ -11,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import tomllib
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -25,6 +26,22 @@ OFFICIAL_SUT_REPO = "https://gitcode.com/openJiuwen/agent-memory.git"
 OFFICIAL_SUT_BRANCH = "mem2.0"
 HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 _OFFICIAL_HEAD_FILENAME = ".official-main-head.json"
+_HTTP_LOW_SPEED_LIMIT = "1000"
+_HTTP_LOW_SPEED_MAX_TIME = 20
+_REMOTE_MAX_ATTEMPTS = 3
+_REMOTE_RETRY_BACKOFF_SECONDS = (1.0, 2.0)
+_NON_RETRYABLE_GIT_RE = re.compile(
+    r"repository not found|authentication failed|could not read username|permission denied"
+    r"|returned error: 4(?:00|01|03|04|22)|not a git repository|couldn't find remote ref",
+    re.IGNORECASE,
+)
+_TRANSIENT_GIT_RE = re.compile(
+    r"timed out|operation too slow|low speed|less than \d+ bytes/sec|connection reset"
+    r"|connection refused|failed to connect|couldn't connect|could not resolve host"
+    r"|empty reply from server|unexpected disconnect|early eof|rpc failed"
+    r"|recv failure|send failure|gnutls|ssl|tls|http/2|returned error: 50[234]",
+    re.IGNORECASE,
+)
 
 
 class SUTSourceError(SourceError, ValueError):
@@ -84,6 +101,46 @@ def ephemeral_git_env(repo_url: str) -> Iterator[dict[str, str]]:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def _is_remote_network_call(repo_url: str, args: list[str]) -> bool:
+    return repo_url.startswith(("https://", "http://")) and any(
+        token in ("fetch", "ls-remote") for token in args
+    )
+
+
+def _is_transient_git_error(proc: subprocess.CompletedProcess[str]) -> bool:
+    if proc.returncode == 0:
+        return False
+    combined = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+    return not _NON_RETRYABLE_GIT_RE.search(combined) and bool(_TRANSIENT_GIT_RE.search(combined))
+
+
+def _timeout_error_message(repo_url: str, timeout: float) -> str:
+    label = short_repo_label(repo_url) if repo_url else ""
+    prefix = f"{label}，" if label else ""
+    return f"拉取代码超时（{prefix}>{int(timeout)}s），请检查仓库地址或网络连接"
+
+
+def _build_git_cmd(
+    args: list[str], *, is_remote: bool, allow_file_protocol: bool, timeout: float
+) -> list[str]:
+    protocol_cfg = "always" if allow_file_protocol else "never"
+    cmd = ["git", "-c", f"protocol.file.allow={protocol_cfg}"]
+    if is_remote:
+        low_speed_time = min(_HTTP_LOW_SPEED_MAX_TIME, max(5, int(timeout // 2)))
+        cmd += ["-c", f"http.lowSpeedLimit={_HTTP_LOW_SPEED_LIMIT}"]
+        cmd += ["-c", f"http.lowSpeedTime={low_speed_time}"]
+    return [*cmd, *args]
+
+
+def _per_attempt_timeout(
+    remaining: float, timeout: float, attempt: int, max_attempts: int
+) -> float:
+    if attempt >= max_attempts - 1:
+        return remaining
+    cap = 60.0 if timeout > 60.0 else max(5.0, timeout / 2.0)
+    return min(remaining, cap)
+
+
 def run_git(
     args: list[str],
     *,
@@ -91,25 +148,40 @@ def run_git(
     allow_file_protocol: bool = False,
     timeout: float = 120.0,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a non-interactive git command with fail-closed protocol controls."""
-    protocol_cfg = (
-        "protocol.file.allow=always" if allow_file_protocol else "protocol.file.allow=never"
+    """Run a non-interactive git command with fail-closed protocol and retry controls."""
+    is_remote = _is_remote_network_call(repo_url, args)
+    cmd = _build_git_cmd(
+        args, is_remote=is_remote, allow_file_protocol=allow_file_protocol, timeout=timeout
     )
-    cmd = ["git", "-c", protocol_cfg, *args]
+    max_attempts = _REMOTE_MAX_ATTEMPTS if is_remote else 1
+    deadline = time.monotonic() + max(timeout, 1.0)
     with ephemeral_git_env(repo_url) as env:
-        try:
-            return subprocess.run(
-                cmd,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
+        for attempt in range(max_attempts):
+            remaining = deadline - time.monotonic()
+            if attempt > 0 and remaining <= 0:
+                raise SUTSourceError(_timeout_error_message(repo_url, timeout))
+            limit = (
+                _per_attempt_timeout(max(remaining, 1.0), timeout, attempt, max_attempts)
+                if is_remote
+                else timeout
             )
-        except subprocess.TimeoutExpired as exc:
-            raise SUTSourceError(
-                f"拉取代码超时（>{int(timeout)}s），请检查仓库地址或网络连接"
-            ) from exc
+            try:
+                proc = subprocess.run(
+                    cmd, env=env, capture_output=True, text=True, timeout=limit, check=False
+                )
+            except subprocess.TimeoutExpired as exc:
+                if attempt >= max_attempts - 1 or deadline - time.monotonic() <= 0:
+                    raise SUTSourceError(_timeout_error_message(repo_url, timeout)) from exc
+            else:
+                if not (is_remote and attempt < max_attempts - 1 and _is_transient_git_error(proc)):
+                    return proc
+            backoff = _REMOTE_RETRY_BACKOFF_SECONDS[
+                min(attempt, len(_REMOTE_RETRY_BACKOFF_SECONDS) - 1)
+            ]
+            sleep_for = min(backoff, max(0.0, deadline - time.monotonic()))
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+    raise SUTSourceError(_timeout_error_message(repo_url, timeout))
 
 
 def mirror_paths(bench_root: Path, effective_repo: str) -> tuple[Path, Path]:
@@ -216,6 +288,10 @@ def _fetch_sha_into_mirror(
         )
         if rev.returncode == 0 and rev.stdout.strip():
             return rev.stdout.strip()
+    if _is_transient_git_error(direct):
+        detail = (direct.stderr or direct.stdout or "").strip().splitlines()
+        msg = detail[-1] if detail else "仓库不可访问"
+        raise SUTSourceError(f"无法拉取仓库 {repo_url}：{msg}")
     heads = run_git(
         [
             "--git-dir",
@@ -269,14 +345,17 @@ def fetch_commit_into_mirror(
         timeout=timeout,
     )
     alt = _alt_pr_ref(fetch_ref)
-    if proc.returncode != 0 and alt:
+    can_try_fallback = proc.returncode != 0 and not _is_transient_git_error(proc)
+    if can_try_fallback and alt:
         proc = run_git(
             ["--git-dir", git_dir, "fetch", "--no-tags", "--", repo_url, alt],
             repo_url=repo_url,
             allow_file_protocol=allow_file_protocol,
             timeout=timeout,
         )
-    if proc.returncode != 0 and not fetch_ref.startswith("refs/") and fetch_ref != "HEAD":
+        can_try_fallback = proc.returncode != 0 and not _is_transient_git_error(proc)
+    is_short_branch = not fetch_ref.startswith("refs/") and fetch_ref != "HEAD"
+    if can_try_fallback and is_short_branch:
         proc = run_git(
             ["--git-dir", git_dir, "fetch", "--no-tags", "--", repo_url, f"refs/heads/{fetch_ref}"],
             repo_url=repo_url,
