@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import logging
 import os
 import queue
 import random
@@ -32,10 +33,13 @@ _VECTOR_READER_POOL_MAXSIZE = 32
 _MAX_VECTOR_READER_POOLS = 16
 
 _LOCK = threading.Lock()
+_LOGGER = logging.getLogger(__name__)
 _STORES: dict[tuple[Path, bool], ResponseCacheStore] = {}
 _INITIALIZED_VECTOR_DBS: set[Path] = set()
 _INITIALIZED_ADMISSION_DBS: set[Path] = set()
 _KEY_FILE_CACHE: dict[Path, tuple[int, int, tuple[str, ...]]] = {}
+_KEY_FILE_WARNED: dict[Path, float] = {}
+_KEY_FILE_WARN_INTERVAL_S = 60.0
 _VECTOR_READER_POOLS: OrderedDict[
     Path, tuple[tuple[int, int], queue.LifoQueue[sqlite3.Connection]]
 ] = OrderedDict()
@@ -310,19 +314,51 @@ def write_vectors(db_path: Path, rows_to_write: list[tuple[bytes, bytes]]) -> st
     return None
 
 
+def _warn_unreadable_keys_file(path: Path, exc: OSError, *, reused_count: int) -> None:
+    now = time.monotonic()
+    with _LOCK:
+        last = _KEY_FILE_WARNED.get(path, 0.0)
+        if now - last < _KEY_FILE_WARN_INTERVAL_S:
+            return
+        _KEY_FILE_WARNED[path] = now
+    if reused_count > 0:
+        _LOGGER.warning(
+            "MINI8_PROVIDER_KEYS_FILE %s is unreadable (%s); reusing %d cached key(s)",
+            path,
+            exc,
+            reused_count,
+        )
+    else:
+        _LOGGER.warning(
+            "MINI8_PROVIDER_KEYS_FILE %s is unreadable (%s); falling back to single-key env vars",
+            path,
+            exc,
+        )
+
+
 def _read_keys_file_cached(path: Path) -> tuple[str, ...]:
     resolved = path.resolve()
     try:
         st = resolved.stat()
-    except OSError:
-        return ()
+    except OSError as exc:
+        with _LOCK:
+            cached = _KEY_FILE_CACHE.get(resolved)
+        reused = cached[2] if cached is not None else ()
+        _warn_unreadable_keys_file(resolved, exc, reused_count=len(reused))
+        return reused
     with _LOCK:
         cached = _KEY_FILE_CACHE.get(resolved)
         if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
             return cached[2]
     lines: list[str] = []
     seen: set[str] = set()
-    for line in resolved.read_text(encoding="utf-8").splitlines():
+    try:
+        content = resolved.read_text(encoding="utf-8")
+    except OSError as exc:
+        reused = cached[2] if cached is not None else ()
+        _warn_unreadable_keys_file(resolved, exc, reused_count=len(reused))
+        return reused
+    for line in content.splitlines():
         token = line.strip()
         if not token or token.startswith("#") or token in seen:
             continue
@@ -331,6 +367,7 @@ def _read_keys_file_cached(path: Path) -> tuple[str, ...]:
     result = tuple(lines)
     with _LOCK:
         _KEY_FILE_CACHE[resolved] = (st.st_mtime_ns, st.st_size, result)
+        _KEY_FILE_WARNED.pop(resolved, None)
     return result
 
 
@@ -348,7 +385,7 @@ def load_llm_api_keys(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
         keys.append(token)
 
     keys_file = str(source.get("MINI8_PROVIDER_KEYS_FILE") or "").strip()
-    if keys_file and Path(keys_file).is_file():
+    if keys_file:
         for token in _read_keys_file_cached(Path(keys_file)):
             _add(token)
 
