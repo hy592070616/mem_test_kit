@@ -59,6 +59,21 @@ def _evaluation(
     )
 
 
+def test_degraded_scores_and_retrieval_are_excluded_but_costs_are_observed() -> None:
+    clean = _evaluation("clean", "source-a", primary_metric_value=0.0, judge_score=0.0)
+    partial = replace(
+        _evaluation("partial", "source-a"), retrieval_status="succeeded", qa_status="succeeded"
+    ).with_history_failures(1)
+    failed = replace(partial, query_id="failed", status="failed", qa_status="failed")
+    report = build_evaluation_report([clean, partial, failed])
+    metrics = report["source_cutoffs"][0]["metrics"]
+    assert report["status_counts"] == {"succeeded": 1, "degraded": 1, "failed": 1}
+    assert partial.primary_metric_value == 1.0
+    assert metrics["formal_query_count"] == metrics["retrieval_query_count"] == 1
+    assert metrics["judge"]["mean_score"] == metrics["primary_score"]["value"] == 0.0
+    assert metrics["usage"]["observed_query_count"] == 3
+
+
 def test_cutoff_is_counted_in_ranked_items() -> None:
     case = _evaluation("q", "source-a")
     at_10 = replace(

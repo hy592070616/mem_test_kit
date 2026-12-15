@@ -144,6 +144,7 @@ def _build_question_result_row(
         "top_k": outcome.top_k,
         "is_primary_cutoff": outcome.top_k == primary_cutoff,
         "status": outcome.status,
+        "failed_add_count": outcome.failed_add_count,
         "metric_name": outcome.metric_name,
         "score": round_opt(outcome.score, 6),
         "passed": outcome.passed,

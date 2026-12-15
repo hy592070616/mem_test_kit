@@ -318,6 +318,9 @@ def diagnose_question(
             else "通过"
         )
         return evidence_check, _make_diagnosis("passed", reason), compact_contexts
+    if inp.status == "degraded":
+        diagnosis = _make_diagnosis("degraded_history", "历史写入不完整，判分不计入正式成绩。")
+        return evidence_check, diagnosis, compact_contexts
     if inp.status != "succeeded" or inp.error:
         reason = f"执行状态为 {inp.status}" + (f"：{inp.error}" if inp.error else "")
         return evidence_check, _make_diagnosis("runtime_error", reason), compact_contexts
@@ -360,7 +363,7 @@ def summarize_failure_diagnoses(
     for row in primary_rows:
         raw_ev = row.get("evidence_check")
         ev: Mapping[str, Any] = raw_ev if isinstance(raw_ev, Mapping) else {}
-        if ev.get("evidence_recall_at_k") is not None:
+        if not row.get("failed_add_count") and ev.get("evidence_recall_at_k") is not None:
             recall = float(ev["evidence_recall_at_k"])
             gold_recalls.append(recall)
             if recall >= 1.0 - 1e-6:

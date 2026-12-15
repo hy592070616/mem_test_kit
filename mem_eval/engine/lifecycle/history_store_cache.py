@@ -137,8 +137,8 @@ def lookup_snapshot(
         if not snapshot.history_builds_dir.is_dir():
             raise ValueError("missing history_builds directory")
         for hid in expected:
-            if not (snapshot.history_builds_dir / history_build_filename(hid)).is_file():
-                raise ValueError(f"missing history build artifact for {hid}")
+            if not _reusable_build(snapshot.history_builds_dir / history_build_filename(hid)):
+                raise ValueError(f"missing or incomplete history build artifact for {hid}")
         touch_last_used(snapshot_dir)
         return SnapshotLease(snapshot, lock_handle)
     except (OSError, ValueError, KeyError, TypeError):
@@ -303,6 +303,25 @@ def _populate_staging_dir(
                 )
 
 
+def _reusable_build(path: Path) -> bool:
+    """Check build quality before moving any data, skipping large observer traces."""
+    try:
+        with path.open("rb") as stream:
+            prefix, separator, _ = stream.read(16 * 1024).partition(b',"key2ids":')
+            if separator and b'"persisted_unit_count":' in prefix:
+                build = json.loads(prefix + b"}")
+            else:
+                stream.seek(0)
+                build = json.load(stream)
+    except (OSError, ValueError):
+        return False
+    return (
+        isinstance(build, dict)
+        and build.get("history_status") != "degraded"
+        and not build.get("failed_add_count")
+    )
+
+
 def publish_snapshot(
     cache_dir: str | Path,
     request: PublishSnapshotRequest,
@@ -318,7 +337,9 @@ def publish_snapshot(
     artifact_builds_dir = run_dir / "artifacts" / "canonical" / "history-builds"
     if not artifact_builds_dir.is_dir():
         return None
-    if any(not (artifact_builds_dir / history_build_filename(hid)).is_file() for hid in expected):
+    if any(
+        not _reusable_build(artifact_builds_dir / history_build_filename(hid)) for hid in expected
+    ):
         return None
 
     ok_histories, job_id_by_history = _verify_run_store_histories(

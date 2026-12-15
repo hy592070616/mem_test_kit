@@ -1116,6 +1116,22 @@ pending -> queued -> running -> succeeded
                          └-> failed
 ```
 
+#### 单条历史写入被拒绝
+
+Canonical Jiuwen SDK 路径逐条调用 `add()`。仅当当前事件明确为单条助手消息，且 SDK
+在提交前抛出 `InvalidDialogueAction` 时，才检查是否可隔离。旧版仅接受无 `reason`
+且错误消息精确为 `Unverified dialogue action` 的拒绝。新版仅接受未关联遗忘请求的
+`unresolved_acknowledgement`、`invalid_recheck`、`missing_forget_context`。
+拒绝的消息不重放、不修改原文、不产生物理单元映射，后续事件继续按序写入。
+用户消息、角色冲突、关联遗忘的确认校验失败、未知原因、超时和存储错误仍使历史任务失败。
+
+完成封存后，调度器可执行所有依赖查询。写入指标、历史快照和轻量索引记录
+`history_status=degraded`、`failed_add_count` 和 `failed_adds`，仅保留定位标识、错误类和固定原因。
+各 Top K 保留检索、作答与判分，成功的结果标为 `degraded`，执行失败仍标为 `failed`。
+降级成绩单列，正式均分和召回指标只使用具备完整历史的结果，成本照计。
+按全部计划题计算的指标保留原分母。含降级结果的 run 不满足完整发布条件，
+不能将降级历史写入共享快照、只读复用或回放为正式结果。
+
 ### 6.3 Worker
 
 ```text

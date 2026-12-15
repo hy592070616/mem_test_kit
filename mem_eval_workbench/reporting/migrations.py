@@ -177,6 +177,12 @@ def normalize_daily_report(doc: Mapping[str, Any]) -> dict[str, Any]:
 
     pc = _parse_int_opt(s3.get("primary_cutoff")) or _parse_int_opt(s2.get("primary_cutoff")) or 50
     s3["primary_cutoff"] = pc
+    if isinstance(s3.get("overall_accuracy"), Mapping):
+        s3["overall_accuracy"] = {
+            "degraded_questions": 0,
+            "degraded_mean_score": None,
+            **s3["overall_accuracy"],
+        }
     s2.setdefault("primary_cutoff", pc)
     if not isinstance(s2.get("cutoffs"), list):
         s2["cutoffs"] = [pc]

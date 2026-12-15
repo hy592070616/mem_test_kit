@@ -137,6 +137,7 @@ def evaluation_from_mapping(payload: Mapping[str, Any]) -> QueryEvaluation:
         feature_arm=str(payload["feature_arm"]),
         top_k=int(payload["top_k"]),
         status=str(payload["status"]),
+        failed_add_count=payload.get("failed_add_count", 0),
         retrieval_status=payload.get("retrieval_status"),
         qa_status=payload.get("qa_status"),
         provenance_status=str(payload.get("provenance_status", "supported")),
@@ -271,6 +272,8 @@ def collect_add_metrics(
         counts = Counter(r.get("job_status", r.get("status", "unknown")) for r in histories)
         result[source_id] = {
             "history_count": len(histories),
+            "degraded_history_count": sum(r.get("status") == "degraded" for r in histories),
+            "failed_add_count": sum(r.get("failed_add_count", 0) for r in histories),
             "turn_count": len(turns),
             "status_counts": dict(sorted(counts.items())),
             "turn_total_wall_ms": sum(turn_times),

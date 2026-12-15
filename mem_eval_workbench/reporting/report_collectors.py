@@ -144,6 +144,7 @@ def _parse_cutoff_row(
         history_id=hid_ev,
         top_k=top_k,
         status=str(ev.get("status", "unknown")),
+        failed_add_count=int(ev.get("failed_add_count", 0)),
         metric_name=str(ev.get("primary_metric_name", "")),
         score=float(raw_val) if raw_val is not None else None,
         passed=judge.get("passed") if judge else ev.get("judge_passed"),

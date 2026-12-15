@@ -194,6 +194,8 @@ def load_histories(artifact_root: Path) -> dict[str, tuple[Path, Mapping[str, An
     for path in sorted((artifact_root / "canonical/history-builds").glob("*.json")):
         payload = read_replay_json(path)
         history_id = str(payload.get("history_id", "")).strip()
+        if payload.get("history_status") == "degraded" or payload.get("failed_add_count"):
+            raise QACutoffReplayError(f"cannot replay a degraded history: {history_id}")
         if payload.get("schema_version") not in {2, 3}:
             raise QACutoffReplayError(f"history artifact schema is not v2/v3: {path}")
         if not history_id or history_id in result:

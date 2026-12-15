@@ -237,9 +237,12 @@ def group_metrics(evaluations: Sequence[QueryEvaluation]) -> dict[str, Any]:
     if len(cutoffs) != 1:
         raise ContractError("report group values must share one top_k")
     cutoff = next(iter(cutoffs))
-    retrieval = [item for item in evaluations if item.retrieval_succeeded]
+    eligible = [
+        item for item in evaluations if item.status != "degraded" and not item.failed_add_count
+    ]
+    retrieval = [item for item in eligible if item.retrieval_succeeded]
     graded_retrieval = [item for item in retrieval if item.provenance_status == "supported"]
-    formal = [item for item in evaluations if item.qa_succeeded]
+    formal = [item for item in eligible if item.qa_succeeded]
     cost_items = [item for item in evaluations if item.usage_observed]
 
     primary_score, primary_scores = _summarize_primary(formal)

@@ -23,6 +23,33 @@ from mem_eval.sut.harness import SUTAdapter, SUTSearchOptions
 from mem_eval.sut.observer import ArtifactObserver, snapshot_value
 
 
+def _rejected_assistant_action(seed: MemorySeed, exc: Exception) -> str | None:
+    """Recognize only pre-write rejections of a single assistant Add by the native SDK."""
+    if (
+        seed.metadata.get("role") != "assistant"
+        or seed.metadata.get("message_role", "assistant") != "assistant"
+    ):
+        return None
+    try:
+        from jiuwen_memory.construction.message_role import InvalidDialogueAction
+    except ImportError:
+        return None
+    if exc.__class__ is not InvalidDialogueAction:
+        return None
+    # The original SDK validates only the incoming source. A user forget is a
+    # separate Add, never part of the assistant seed. Never parse message content.
+    if not hasattr(exc, "reason") and exc.args == ("Unverified dialogue action",):
+        return "unverified_dialogue_action"
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, str) and reason in {
+        "unresolved_acknowledgement",
+        "invalid_recheck",
+        "missing_forget_context",
+    }:
+        return reason
+    return None
+
+
 def _metadata_session_ids(metadata: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(
         item.strip()
@@ -136,16 +163,38 @@ class EvalHarness:
     ) -> None:
         self._write_scope_artifacts(scope, query_ids, persisted_units, extraction_snapshot)
 
+    def _add_seed(
+        self, seed: MemorySeed, on_rejected_add: Callable[[str, str], None] | None
+    ) -> Any:
+        try:
+            return self._sut.add(
+                seed.content,
+                seed.scope,
+                tags=seed.tags,
+                occurred_at=seed.occurred_at,
+                metadata=seed.metadata,
+            )
+        except Exception as exc:
+            if on_rejected_add is None:
+                raise
+            reason = _rejected_assistant_action(seed, exc)
+            if reason is None:
+                raise
+            on_rejected_add(seed.key, reason)
+            return ()
+
     def ingest(
         self,
         seeds: Sequence[MemorySeed],
         *,
         on_turn: Callable[[MemorySeed, float], None] | None = None,
+        on_rejected_add: Callable[[str, str], None] | None = None,
     ) -> dict[str, float]:
         """Ingest seeds sequentially while recording logical key -> physical unit_id mappings.
 
         Provenance is merged per seed key (never replaced) so concurrent scopes sharing
         this harness cannot erase each other's session or unit mappings.
+        Only callers recording rejected Adds may continue past a verified rejection.
         """
         with self._state_lock:
             self._key_sessions.update(self._seed_sessions(seeds))
@@ -162,13 +211,7 @@ class EvalHarness:
             self._sut.set_extraction_context(seed.scope.user, seed.key)
             started = perf_counter()
             with model_call_boundary(seed_context):
-                units = self._sut.add(
-                    seed.content,
-                    seed.scope,
-                    tags=seed.tags,
-                    occurred_at=seed.occurred_at,
-                    metadata=seed.metadata,
-                )
+                units = self._add_seed(seed, on_rejected_add)
             with self._state_lock:
                 self._key2ids[seed.key] = [u.id for u in units]
             add_wall_ms[seed.key] = (perf_counter() - started) * 1000

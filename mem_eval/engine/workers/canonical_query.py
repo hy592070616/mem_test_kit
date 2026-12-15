@@ -173,7 +173,7 @@ def _runtime_eval(runtime: QueryRuntime, top_k: int, **fields: Any) -> QueryEval
         history=runtime.history,
         top_k=top_k,
         **fields,
-    )
+    ).with_history_failures(runtime.build_payload.get("failed_add_count", 0))
 
 
 def _execute_http_search(

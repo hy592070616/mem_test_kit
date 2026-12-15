@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import stat
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -422,6 +423,28 @@ def _sample_run_data(
         outcomes=tuple(outcomes),
         events=tuple(events),
     )
+
+
+def test_degraded_results_are_separate_at_every_cutoff() -> None:
+    data = _sample_run_data(cutoffs=(10, 50))
+    results = tuple(
+        replace(row, status="degraded", failed_add_count=2) if row.query_id == "q1" else row
+        for row in data.outcomes
+    )
+    report = build_daily_report(replace(data, outcomes=results))
+    section = report["3_question_results_and_accuracy"]
+    accuracy = section["overall_accuracy"]
+    for summary in [accuracy, *accuracy["by_cutoff"]]:
+        assert summary["degraded_questions"] == 1
+        assert summary["degraded_mean_score"] == 1.0
+        assert summary["overall_mean_score"] == 0.25
+        assert summary["binary_total"] == 1
+        assert summary["blocked_questions"] == summary["failed_questions"] == 0
+    row = next(r for r in section["questions"] if r["query_id"] == "q1")
+    assert row["failed_add_count"] == 2 and row["score"] == 1.0
+    assert row["diagnosis"]["code"] == "degraded_history"
+    assert "历史降级" in render_daily_report_html(report)
+    assert "历史降级" in render_daily_report_markdown(report)
 
 
 def test_fixed_six_sections_and_exact_reconciliation() -> None:
