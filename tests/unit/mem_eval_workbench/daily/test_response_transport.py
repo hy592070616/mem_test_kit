@@ -569,6 +569,22 @@ class ResponseTransportPoolPerfTests(unittest.TestCase):
             self.assertEqual(fallback, ("only-one",))
             self.assertTrue(any("falling back to single-key" in msg for msg in cm2.output))
 
+    def test_provider_keys_file_warning_fires_when_monotonic_uptime_below_interval(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "missing-early-boot.txt"
+            env = {"MINI8_PROVIDER_KEYS_FILE": str(missing), "API_KEY": "only-one"}
+            # pylint: disable=protected-access
+            cache_db._KEY_FILE_CACHE.clear()
+            cache_db._KEY_FILE_WARNED.clear()
+            with (
+                patch.object(cache_db.time, "monotonic", side_effect=[12.5, 13.0, 75.0]),
+                self.assertLogs(cache_db.__name__, level="WARNING") as cm,
+            ):
+                self.assertEqual(cache_db.load_llm_api_keys(env), ("only-one",))
+                self.assertEqual(cache_db.load_llm_api_keys(env), ("only-one",))
+                self.assertEqual(cache_db.load_llm_api_keys(env), ("only-one",))
+            self.assertEqual(len(cm.output), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

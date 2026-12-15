@@ -317,8 +317,8 @@ def write_vectors(db_path: Path, rows_to_write: list[tuple[bytes, bytes]]) -> st
 def _warn_unreadable_keys_file(path: Path, exc: OSError, *, reused_count: int) -> None:
     now = time.monotonic()
     with _LOCK:
-        last = _KEY_FILE_WARNED.get(path, 0.0)
-        if now - last < _KEY_FILE_WARN_INTERVAL_S:
+        last = _KEY_FILE_WARNED.get(path)
+        if last is not None and now - last < _KEY_FILE_WARN_INTERVAL_S:
             return
         _KEY_FILE_WARNED[path] = now
     if reused_count > 0:
