@@ -244,6 +244,26 @@ def _fetch_sha_into_mirror(
     return rev.stdout.strip()
 
 
+def _mirror_refspecs(fetch_ref: str) -> tuple[str, ...]:
+    """Keep branch tips reachable for negotiation even after Git truncates FETCH_HEAD."""
+    if fetch_ref == "HEAD":
+        return ("+HEAD:refs/mem-eval/default",)
+    if fetch_ref.startswith("refs/") and not fetch_ref.startswith("refs/heads/"):
+        alt = _alt_pr_ref(fetch_ref)
+        return (fetch_ref, alt) if alt else (fetch_ref,)
+
+    # A private, flat namespace avoids collisions with SHA fallback's --prune
+    # and with a branch renamed from e.g. "feature" to "feature/topic".
+    branch = fetch_ref.removeprefix("refs/heads/")
+    key = hashlib.sha256(branch.encode("utf-8")).hexdigest()
+    dest = f"refs/mem-eval/named/{key}"
+    # Keep Git's existing short-name resolution (including tags) and branch fallback.
+    spec = f"+{fetch_ref}:{dest}"
+    if fetch_ref.startswith("refs/heads/"):
+        return (spec,)
+    return spec, f"+refs/heads/{branch}:{dest}"
+
+
 def fetch_commit_into_mirror(
     mirror_dir: Path,
     repo_url: str,
@@ -262,28 +282,16 @@ def fetch_commit_into_mirror(
             allow_file_protocol=allow_file_protocol,
             timeout=timeout,
         )
-    proc = run_git(
-        ["--git-dir", git_dir, "fetch", "--no-tags", "--", repo_url, fetch_ref],
-        repo_url=repo_url,
-        allow_file_protocol=allow_file_protocol,
-        timeout=timeout,
-    )
-    alt = _alt_pr_ref(fetch_ref)
-    if proc.returncode != 0 and alt:
+    for refspec in _mirror_refspecs(fetch_ref):
         proc = run_git(
-            ["--git-dir", git_dir, "fetch", "--no-tags", "--", repo_url, alt],
+            ["--git-dir", git_dir, "fetch", "--no-tags", "--", repo_url, refspec],
             repo_url=repo_url,
             allow_file_protocol=allow_file_protocol,
             timeout=timeout,
         )
-    if proc.returncode != 0 and not fetch_ref.startswith("refs/") and fetch_ref != "HEAD":
-        proc = run_git(
-            ["--git-dir", git_dir, "fetch", "--no-tags", "--", repo_url, f"refs/heads/{fetch_ref}"],
-            repo_url=repo_url,
-            allow_file_protocol=allow_file_protocol,
-            timeout=timeout,
-        )
-    if proc.returncode != 0:
+        if proc.returncode == 0:
+            break
+    else:
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
         msg = detail[-1] if detail else "找不到该分支/PR 或仓库不可访问"
         raise SUTSourceError(f"无法拉取 {repo_url} @ {fetch_ref}：{msg}")
