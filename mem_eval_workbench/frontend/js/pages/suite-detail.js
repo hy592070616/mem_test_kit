@@ -5,7 +5,7 @@ import { readViewCache, writeViewCache } from "../core/cache.js";
 import { applyProgressWidths, badge, btn, confirmModal, empty, header, metric, notify, storageLink } from "../core/dom.js";
 import {
   batchKindInfo, batchSampleLabel, escapeHTML, fmtMs, fmtSec,
-  formatClockDuration, percent, statusLabels, time,
+  formatClockDuration, percent, resolveLiveAnchors, statusLabels, time,
 } from "../core/format.js";
 import { getMain, scheduleVisiblePoll, startLiveClockTicker, state, triggerRoute } from "../core/state.js";
 import { renderProgressCell } from "./tasks-list-render.js";
@@ -85,13 +85,22 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
     (!b.active ? `<button type="button" id="suite-delete" class="danger-btn">${isProtectedFormal ? "删除正式基线" : "删除批次"}</button>` : "");
 
   const nowMs = Date.now();
+  const { startMs: liveStartMs, endMs: liveEndMs } = b.active
+    ? resolveLiveAnchors(b, nowMs)
+    : { startMs: null, endMs: null };
   const elapsedMetric =
-    b.active && b.elapsed_seconds != null && Number.isFinite(Number(b.elapsed_seconds))
-      ? `<div class="metric"><span>执行耗时</span><strong data-live-since="${Math.round(nowMs - Number(b.elapsed_seconds) * 1000)}" data-live-fmt="clock">${escapeHTML(formatClockDuration(b.elapsed_seconds))}</strong></div>`
+    liveStartMs != null
+      ? `<div class="metric"><span>执行耗时</span><strong data-live-since="${liveStartMs}" data-live-fmt="clock">${escapeHTML(formatClockDuration((nowMs - liveStartMs) / 1000))}</strong></div>`
       : metric("执行耗时", b.elapsed_seconds != null ? formatClockDuration(b.elapsed_seconds) : "—");
+  const remText =
+    liveEndMs != null
+      ? formatClockDuration((liveEndMs - nowMs) / 1000)
+      : b.remaining_seconds != null
+        ? formatClockDuration(b.remaining_seconds)
+        : "";
   const remainingHtml =
     b.active && b.deadline_at
-      ? `${escapeHTML(b.deadline_at)}${b.remaining_seconds != null ? `（剩余 <span data-live-until="${Math.round(nowMs + Number(b.remaining_seconds) * 1000)}">${escapeHTML(formatClockDuration(b.remaining_seconds))}</span>）` : ""}`
+      ? `${escapeHTML(b.deadline_at)}${remText ? `（剩余 <span${liveEndMs != null ? ` data-live-until="${liveEndMs}"` : ""}>${escapeHTML(remText)}</span>）` : ""}`
       : b.deadline_at || "—";
   const cacheTextParts = [];
   if (b.cache?.llm) cacheTextParts.push(`LLM 命中 ${b.cache.llm.hit_rate_percent}%（${b.cache.llm.hits}/${b.cache.llm.total}）`);

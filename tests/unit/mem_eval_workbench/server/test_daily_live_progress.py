@@ -342,3 +342,17 @@ def test_completed_competitor_job_progress_is_cached_by_report_stat(
     assert first == second
     assert first["history_build"]["succeeded"] == 1
     assert calls == 1
+
+
+def test_resolve_batch_timing_exposes_stable_deadline_iso() -> None:
+    timing = daily_live.resolve_batch_timing(
+        True,
+        {"started_at": "2026-12-15T02:35:05+00:00", "deadline_at": "08:00"},
+        [],
+        {
+            "started_at": "2026-12-15T02:35:05+00:00",
+            "deadline_at": "08:00",
+            "remaining_seconds": 60,
+        },
+    )
+    assert timing["deadline_iso"] == "2026-12-16T08:00:00+08:00"

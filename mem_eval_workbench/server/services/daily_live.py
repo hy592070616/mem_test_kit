@@ -99,13 +99,13 @@ def parse_iso_epoch(raw: str) -> float | None:
         return None
 
 
-def compute_remaining_seconds(
+def compute_deadline_dt(
     deadline_at: str,
     *,
     started_epoch: float | None = None,
     now_epoch: float | None = None,
-) -> int | None:
-    """Compute remaining seconds until an ``HH:MM`` Asia/Shanghai deadline."""
+) -> datetime | None:
+    """Resolve an ``HH:MM`` Asia/Shanghai deadline to its exact target ``datetime``."""
     match = _CLOCK_HHMM_RE.fullmatch(str(deadline_at or "").strip())
     if not match:
         return None
@@ -120,6 +120,20 @@ def compute_remaining_seconds(
     )
     if candidate.timestamp() <= base_ts:
         candidate += timedelta(days=1)
+    return candidate
+
+
+def compute_remaining_seconds(
+    deadline_at: str,
+    *,
+    started_epoch: float | None = None,
+    now_epoch: float | None = None,
+) -> int | None:
+    """Compute remaining seconds until an ``HH:MM`` Asia/Shanghai deadline."""
+    candidate = compute_deadline_dt(deadline_at, started_epoch=started_epoch, now_epoch=now_epoch)
+    if candidate is None:
+        return None
+    now_ts = time.time() if now_epoch is None else now_epoch
     return max(0, int(candidate.timestamp() - now_ts))
 
 
@@ -412,10 +426,14 @@ def get_daily_run_status(
     deadline_at = str(state_dict.get("deadline_at") or "")
     started_ep = parse_iso_epoch(started_at)
     elapsed_seconds = max(0, int(time.time() - started_ep)) if (active and started_ep) else None
-    remaining_seconds = (
-        compute_remaining_seconds(deadline_at, started_epoch=started_ep)
+    deadline_dt = (
+        compute_deadline_dt(deadline_at, started_epoch=started_ep)
         if (active and deadline_at)
         else None
+    )
+    deadline_iso = deadline_dt.isoformat() if deadline_dt is not None else ""
+    remaining_seconds = (
+        max(0, int(deadline_dt.timestamp() - time.time())) if deadline_dt is not None else None
     )
     status_val = phase if active else "idle"
     routine_plan, routine_trigger = batch_origin(state_dict) if state_dict else ("", "")
@@ -434,6 +452,7 @@ def get_daily_run_status(
         "routine_plan": routine_plan,
         "trigger": routine_trigger,
         "deadline_at": deadline_at,
+        "deadline_iso": deadline_iso,
         "remaining_seconds": remaining_seconds,
         "is_official_main": bool(state_dict.get("is_official_main", True)),
         "is_sweep": bool(state_dict.get("is_sweep", False)),
@@ -528,11 +547,17 @@ def resolve_batch_timing(
         if dur_vals:
             elapsed_seconds = max(0, int(round(sum(dur_vals))))
     deadline_at = str(live_map.get("deadline_at") or suite_meta.get("deadline_at") or "")
+    deadline_iso = str(live_map.get("deadline_iso") or "") if is_active else ""
+    if is_active and deadline_at and not deadline_iso:
+        dl_dt = compute_deadline_dt(deadline_at, started_epoch=parse_iso_epoch(started_at))
+        if dl_dt is not None:
+            deadline_iso = dl_dt.isoformat()
     remaining_seconds = live_map.get("remaining_seconds") if is_active else None
     return {
         "started_at": started_at,
         "ended_at": ended_at,
         "elapsed_seconds": elapsed_seconds,
         "deadline_at": deadline_at,
+        "deadline_iso": deadline_iso,
         "remaining_seconds": remaining_seconds,
     }

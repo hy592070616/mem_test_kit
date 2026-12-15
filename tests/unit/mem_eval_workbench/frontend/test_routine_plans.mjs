@@ -4,6 +4,8 @@ import { renderRoutinePanel } from "../../../../mem_eval_workbench/frontend/js/p
 import { launchModes, runStatusHtml, planBadges } from "../../../../mem_eval_workbench/frontend/js/components/routine-plans.js";
 import { editorHtml } from "../../../../mem_eval_workbench/frontend/js/components/routine-editor.js";
 import { isValidTaskBundle } from "../../../../mem_eval_workbench/frontend/js/components/page-data.js";
+import { resolveLiveAnchors } from "../../../../mem_eval_workbench/frontend/js/core/format.js";
+import { renderDailyLiveBar } from "../../../../mem_eval_workbench/frontend/js/pages/daily-live.js";
 import { renderResolvedCodeHtml } from "../../../../mem_eval_workbench/frontend/js/pages/suite-detail.js";
 import { renderSuiteRows } from "../../../../mem_eval_workbench/frontend/js/pages/tasks-list-render.js";
 
@@ -127,4 +129,32 @@ test("degraded or null-active task bundles are rejected before polluting viewCac
   assert.equal(isValidTaskBundle({ dailyRunsResp: { runs: [], active: null, degraded: true } }), false);
   assert.equal(isValidTaskBundle({ dailyRunsResp: { runs: [], active: null } }), false);
   assert.equal(isValidTaskBundle(null), false);
+});
+
+test("live clock anchors stay pinned to immutable started_at and deadline_iso across refreshes", () => {
+  const startedAt = "2026-12-15T02:35:05+00:00";
+  const deadlineIso = "2026-12-16T08:00:00+08:00";
+  const item = {
+    started_at: startedAt,
+    elapsed_seconds: 120,
+    deadline_at: "08:00",
+    deadline_iso: deadlineIso,
+    remaining_seconds: 60000,
+  };
+  const first = resolveLiveAnchors(item, Date.parse("2026-12-15T03:00:00.100Z"));
+  const second = resolveLiveAnchors(item, Date.parse("2026-12-15T03:00:05.800Z"));
+  assert.equal(first.startMs, Date.parse(startedAt));
+  assert.equal(second.startMs, Date.parse(startedAt));
+  assert.equal(first.endMs, Date.parse(deadlineIso));
+  assert.equal(second.endMs, Date.parse(deadlineIso));
+
+  const liveHtml = renderDailyLiveBar({
+    active: true,
+    phase: "running",
+    batch_id: "2026-12-15_10-35-05",
+    ...item,
+    targets: [],
+  });
+  assert.match(liveHtml, new RegExp(`data-live-since="${Date.parse(startedAt)}"`));
+  assert.match(liveHtml, new RegExp(`data-live-until="${Date.parse(deadlineIso)}"`));
 });

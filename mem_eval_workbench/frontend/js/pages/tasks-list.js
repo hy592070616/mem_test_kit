@@ -359,7 +359,10 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
       changed ||= newReport;
       Object.assign(activeRow, {
         targets, cache: status.cache, elapsed_seconds: status.elapsed_seconds,
+        started_at: status.started_at || activeRow.started_at,
         status: status.phase === "stopping" ? "stopping" : "running",
+        deadline_at: status.deadline_at ?? activeRow.deadline_at,
+        deadline_iso: status.deadline_iso || activeRow.deadline_iso,
         remaining_seconds: status.remaining_seconds, can_stop: status.can_stop, phase: status.phase,
         total_targets: targets.length,
         completed_targets: targets.filter(t => t.status === "succeeded").length,

@@ -9,6 +9,7 @@ import {
   fmtBatchTime,
   formatClockDuration,
   percent,
+  resolveLiveAnchors,
   time,
 } from "../core/format.js";
 import { hasStorage, state } from "../core/state.js";
@@ -148,9 +149,16 @@ export function renderSuiteRows(b, availTargets, opts = {}) {
   const subParts = [srcLabel, batchSampleLabel(b)];
   if (b.triggered_by) subParts.push(`触发 ${b.triggered_by}`);
   const nowMs = Date.now();
-  const elapsedAttr = b.active && b.elapsed_seconds != null && Number.isFinite(Number(b.elapsed_seconds))
-    ? ` data-live-since="${Math.round(nowMs - Number(b.elapsed_seconds) * 1000)}" data-live-fmt="clock"` : "";
-  const elapsedText = b.elapsed_seconds != null ? formatClockDuration(b.elapsed_seconds) : "—";
+  const { startMs: liveStartMs, endMs: liveEndMs } = b.active
+    ? resolveLiveAnchors(b, nowMs)
+    : { startMs: null, endMs: null };
+  const elapsedAttr = liveStartMs != null ? ` data-live-since="${liveStartMs}" data-live-fmt="clock"` : "";
+  const elapsedText =
+    liveStartMs != null
+      ? formatClockDuration((nowMs - liveStartMs) / 1000)
+      : b.elapsed_seconds != null
+        ? formatClockDuration(b.elapsed_seconds)
+        : "—";
   const suiteSummaryHtml = b.active
     ? `<div class="suite-summary-cell"><strong>${b.completed_targets}/${b.total_targets} 目标完成</strong><small>${b.report_count} 份已出报告</small></div>`
     : `<div class="suite-summary-cell"><strong>${b.completed_targets}/${b.total_targets} 目标</strong><small>${b.report_count} 份报告</small></div>`;
@@ -187,8 +195,14 @@ export function renderSuiteRows(b, availTargets, opts = {}) {
     if (b.cache?.llm) liveParts.push(`LLM 缓存 <strong>${b.cache.llm.hit_rate_percent}%</strong>`);
     if (b.cache?.embedding) liveParts.push(`Embedding 缓存 <strong>${b.cache.embedding.hit_rate_percent}%</strong>`);
     if (b.deadline_at) {
-      const remAttr = b.remaining_seconds != null && Number.isFinite(Number(b.remaining_seconds)) ? ` data-live-until="${Math.round(nowMs + Number(b.remaining_seconds) * 1000)}"` : "";
-      liveParts.push(`截止 <strong>${escapeHTML(b.deadline_at)}</strong>${b.remaining_seconds != null ? `（剩余 <span${remAttr}>${escapeHTML(formatClockDuration(b.remaining_seconds))}</span>）` : ""}`);
+      const remAttr = liveEndMs != null ? ` data-live-until="${liveEndMs}"` : "";
+      const remText =
+        liveEndMs != null
+          ? formatClockDuration((liveEndMs - nowMs) / 1000)
+          : b.remaining_seconds != null
+            ? formatClockDuration(b.remaining_seconds)
+            : "";
+      liveParts.push(`截止 <strong>${escapeHTML(b.deadline_at)}</strong>${remText ? `（剩余 <span${remAttr}>${escapeHTML(remText)}</span>）` : ""}`);
     }
     if (liveParts.length) html += `<tr class="tree-live-row"><td colspan="7"><div class="tree-live-bar"><i class="live-dot" aria-hidden="true"></i>${liveParts.join(" · ")}</div></td></tr>`;
   }

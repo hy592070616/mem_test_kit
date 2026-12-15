@@ -1,5 +1,5 @@
 // Live daily/suite progress bar renderer shared by task detail & batch views.
-import { batchKindInfo, escapeHTML, formatClockDuration } from "../core/format.js";
+import { batchKindInfo, escapeHTML, formatClockDuration, resolveLiveAnchors } from "../core/format.js";
 
 export function renderDailyLiveBar(status) {
   if (!status || !status.active) return "";
@@ -53,14 +53,19 @@ export function renderDailyLiveBar(status) {
     ? `<details class="daily-live-log"><summary>查看最近运行日志（最新 40 行）</summary><pre>${escapeHTML(status.log_tail)}</pre></details>`
     : "";
   const nowMs = Date.now();
-  const elapsedAttr =
-    status.elapsed_seconds != null && Number.isFinite(Number(status.elapsed_seconds))
-      ? ` data-live-since="${Math.round(nowMs - Number(status.elapsed_seconds) * 1000)}" data-live-fmt="clock"`
-      : "";
-  const remainingAttr =
-    status.remaining_seconds != null && Number.isFinite(Number(status.remaining_seconds))
-      ? ` data-live-until="${Math.round(nowMs + Number(status.remaining_seconds) * 1000)}"`
-      : "";
+  const { startMs: liveStartMs, endMs: liveEndMs } = resolveLiveAnchors(status, nowMs);
+  const elapsedAttr = liveStartMs != null ? ` data-live-since="${liveStartMs}" data-live-fmt="clock"` : "";
+  const elapsedText =
+    liveStartMs != null
+      ? formatClockDuration((nowMs - liveStartMs) / 1000)
+      : formatClockDuration(status.elapsed_seconds);
+  const remainingAttr = liveEndMs != null ? ` data-live-until="${liveEndMs}"` : "";
+  const remainingText =
+    liveEndMs != null
+      ? formatClockDuration((liveEndMs - nowMs) / 1000)
+      : status.remaining_seconds != null
+        ? formatClockDuration(status.remaining_seconds)
+        : "";
   return `<section class="daily-live-card" aria-label="${escapeHTML(liveInfo.tagLabel)}实时进度">
     <div class="daily-live-head">
       <div class="daily-live-title">
@@ -74,8 +79,8 @@ export function renderDailyLiveBar(status) {
       </div>
     </div>
     <div class="daily-live-meta">
-      <span>已耗时 <strong${elapsedAttr}>${escapeHTML(formatClockDuration(status.elapsed_seconds))}</strong></span>
-      ${status.deadline_at ? `<span>截止时间 <strong>${escapeHTML(status.deadline_at)}</strong>${status.remaining_seconds != null ? `（剩余 <span${remainingAttr}>${escapeHTML(formatClockDuration(status.remaining_seconds))}</span>）` : ""}</span>` : ""}
+      <span>已耗时 <strong${elapsedAttr}>${escapeHTML(elapsedText)}</strong></span>
+      ${status.deadline_at ? `<span>截止时间 <strong>${escapeHTML(status.deadline_at)}</strong>${remainingText ? `（剩余 <span${remainingAttr}>${escapeHTML(remainingText)}</span>）` : ""}</span>` : ""}
       ${cacheParts.length ? `<span>${escapeHTML(cacheParts.join(" · "))}</span>` : ""}
     </div>
     ${targetsHtml ? `<div class="daily-live-targets">${targetsHtml}</div>` : '<p class="muted daily-live-empty">正在初始化批次任务目录与环境预检…</p>'}
