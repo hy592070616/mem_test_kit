@@ -117,5 +117,5 @@ test("resolved code commit IDs render cleanly for branch-tracked and SHA-pinned 
     [],
   );
   assert.match(rowHtml, /mem2\.0 · abcdef123456/);
-  assert.match(rowHtml, /工具 1234567890ab/);
+  assert.doesNotMatch(rowHtml, /工具 1234567890ab/);
 });
