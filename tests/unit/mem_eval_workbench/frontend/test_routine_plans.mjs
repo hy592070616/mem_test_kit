@@ -3,6 +3,7 @@ import test from "node:test";
 import { renderRoutinePanel } from "../../../../mem_eval_workbench/frontend/js/pages/tasks-routines.js";
 import { launchModes, runStatusHtml, planBadges } from "../../../../mem_eval_workbench/frontend/js/components/routine-plans.js";
 import { editorHtml } from "../../../../mem_eval_workbench/frontend/js/components/routine-editor.js";
+import { isValidTaskBundle } from "../../../../mem_eval_workbench/frontend/js/components/page-data.js";
 import { renderResolvedCodeHtml } from "../../../../mem_eval_workbench/frontend/js/pages/suite-detail.js";
 import { renderSuiteRows } from "../../../../mem_eval_workbench/frontend/js/pages/tasks-list-render.js";
 
@@ -118,4 +119,12 @@ test("resolved code commit IDs render cleanly for branch-tracked and SHA-pinned 
   );
   assert.match(rowHtml, /mem2\.0 · abcdef123456/);
   assert.doesNotMatch(rowHtml, /工具 1234567890ab/);
+});
+
+test("degraded or null-active task bundles are rejected before polluting viewCache", () => {
+  assert.equal(isValidTaskBundle({ dailyRunsResp: { runs: [], active: { active: false } } }), true);
+  assert.equal(isValidTaskBundle({ dailyRunsResp: { runs: [{ batch_id: "2026-12-15" }], active: { active: true } } }), true);
+  assert.equal(isValidTaskBundle({ dailyRunsResp: { runs: [], active: null, degraded: true } }), false);
+  assert.equal(isValidTaskBundle({ dailyRunsResp: { runs: [], active: null } }), false);
+  assert.equal(isValidTaskBundle(null), false);
 });

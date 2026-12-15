@@ -148,6 +148,16 @@ def _read_competitor_job_progress(run_dir: Path) -> dict[str, dict[str, int]]:
     return counts
 
 
+@lru_cache(maxsize=512)
+def _cached_completed_competitor_progress(
+    run_dir_str: str,
+    report_mtime_ns: int,
+    report_size: int,
+) -> dict[str, dict[str, int]]:
+    del report_mtime_ns, report_size
+    return _read_competitor_job_progress(Path(run_dir_str))
+
+
 def read_job_progress(run_dir: Path) -> dict[str, dict[str, int]]:
     """Inspect evaluation job counters from SQLite RunStore or competitor artifacts."""
     root = Path(run_dir)
@@ -155,7 +165,14 @@ def read_job_progress(run_dir: Path) -> dict[str, dict[str, int]]:
     try:
         st = db_path.stat()
     except OSError:
-        return _read_competitor_job_progress(root)
+        try:
+            rst = (root / "daily_eval_report.json").stat()
+        except OSError:
+            return _read_competitor_job_progress(root)
+        cached_comp = _cached_completed_competitor_progress(
+            str(root.resolve()), rst.st_mtime_ns, rst.st_size
+        )
+        return {k: dict(v) for k, v in cached_comp.items()}
     try:
         wst = db_path.with_name(f"{db_path.name}-wal").stat()
         wal_sig = (wst.st_mtime_ns, wst.st_size)
