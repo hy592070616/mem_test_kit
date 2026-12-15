@@ -39,6 +39,7 @@ class StageMappingTests(unittest.TestCase):
             LLMStage.DEDUP_SINGLE,
             LLMStage.DEDUP_BATCH,
             LLMStage.MERGE,
+            LLMStage.FORGET,
         }
         config = policy_config()
         for stage in LLMStage:
@@ -76,6 +77,9 @@ class StageMappingTests(unittest.TestCase):
         self.assertEqual(protocol_issue(LLMStage.DEDUP_SINGLE, "{}"), "")
         self.assertEqual(protocol_issue(LLMStage.DEDUP_SINGLE, "[]"), "expected_json_object")
         self.assertEqual(protocol_issue(LLMStage.DEDUP_BATCH, "{}"), "expected_json_array")
+        self.assertEqual(protocol_issue(LLMStage.FORGET, '{"targets": ["e1"]}'), "")
+        self.assertEqual(protocol_issue(LLMStage.FORGET, "[]"), "expected_json_object")
+        self.assertEqual(protocol_issue(LLMStage.FORGET, "not json"), "invalid_json")
         self.assertEqual(protocol_issue(LLMStage.ANSWER, "plain text"), "")
         self.assertEqual(protocol_issue(LLMStage.QUERY_REWRITE, "plain text"), "")
         self.assertEqual(protocol_issue(LLMStage.QUERY_REWRITE, "  "), "empty_output")

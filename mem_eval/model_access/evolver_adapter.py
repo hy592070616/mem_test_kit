@@ -1,4 +1,4 @@
-"""Evaluation-only evolver wiring that separates dedup and merge stages."""
+"""Evaluation-only evolver wiring that separates dedup, merge, and forget stages."""
 
 from __future__ import annotations
 
@@ -35,10 +35,12 @@ class StageRoutingLLM:
         dedup_single_llm: LLM,
         dedup_batch_llm: LLM,
         merge_llm: LLM,
+        forget_llm: LLM | None = None,
     ) -> None:
         self._dedup_single_llm = dedup_single_llm
         self._dedup_batch_llm = dedup_batch_llm
         self._merge_llm = merge_llm
+        self._forget_llm = forget_llm if forget_llm is not None else dedup_single_llm
 
     def plugin_type(self) -> Any:
         return self._dedup_single_llm.plugin_type()
@@ -58,7 +60,7 @@ class StageRoutingLLM:
 
 
 class EvaluationEvolver(OrchestratingEvolver):
-    """OrchestratingEvolver subclass routing dedup.single, dedup.batch, and merge explicitly."""
+    """OrchestratingEvolver subclass routing dedup, merge, and forget stages explicitly."""
 
     def __init__(
         self,
@@ -66,14 +68,22 @@ class EvaluationEvolver(OrchestratingEvolver):
         dedup_single_llm: LLM,
         dedup_batch_llm: LLM,
         merge_llm: LLM,
+        forget_llm: LLM | None = None,
         **kwargs: Any,
     ) -> None:
+        resolved_forget_llm = forget_llm if forget_llm is not None else dedup_single_llm
         self._dedup_single_stage_llm = dedup_single_llm
         self._dedup_batch_stage_llm = dedup_batch_llm
         self._merge_stage_llm = merge_llm
+        self._forget_stage_llm = resolved_forget_llm
         super().__init__(
             *args,
-            llm=StageRoutingLLM(dedup_single_llm, dedup_batch_llm, merge_llm),
+            llm=StageRoutingLLM(
+                dedup_single_llm,
+                dedup_batch_llm,
+                merge_llm,
+                resolved_forget_llm,
+            ),
             **kwargs,
         )
 
@@ -106,6 +116,17 @@ class EvaluationEvolver(OrchestratingEvolver):
         token = _ACTIVE_LLM.set(self._merge_stage_llm)
         try:
             return super()._merge_content(old, new)
+        finally:
+            _ACTIVE_LLM.reset(token)
+
+    def resolve_forget(
+        self,
+        request: MemoryUnit,
+        candidates: list[MemoryUnit],
+    ) -> list[str]:
+        token = _ACTIVE_LLM.set(self._forget_stage_llm)
+        try:
+            return super().resolve_forget(request, candidates)
         finally:
             _ACTIVE_LLM.reset(token)
 
@@ -162,6 +183,19 @@ def _resolve_stage_llm(config: Any, param_name: str, stage_instance: str) -> LLM
     return llm
 
 
+def _resolve_optional_stage_llm(
+    config: Any,
+    param_name: str,
+    stage_instance: str,
+    fallback: LLM,
+) -> LLM:
+    """Resolve an optional stage LLM, reusing an already-validated LLM when unconfigured."""
+    llm_ns = config.ctx.namespaces.get(LlmProducer.TOP_NAME, {})
+    if config.params.get(param_name) is not None or stage_instance in llm_ns:
+        return _resolve_stage_llm(config, param_name, stage_instance)
+    return fallback
+
+
 def _optional_layer_annotator(config: Any) -> Any:
     if "layer_annotator" in config.params:
         name = config.params.get("layer_annotator")
@@ -188,6 +222,7 @@ def _build(config: Any) -> EvaluationEvolver:
     dedup_single_llm = _resolve_stage_llm(config, "dedup_single_llm", "dedup")
     dedup_batch_llm = _resolve_stage_llm(config, "dedup_batch_llm", "dedup_batch")
     merge_llm = _resolve_stage_llm(config, "merge_llm", "merge")
+    forget_llm = _resolve_optional_stage_llm(config, "forget_llm", "forget", dedup_single_llm)
     if str((config.get("policies") or {}).get("hierarchy.enabled", "false")).lower() == "true":
         from jiuwen_memory.construction.hierarchy_assembly import optional_hierarchy_composer
 
@@ -207,6 +242,7 @@ def _build(config: Any) -> EvaluationEvolver:
         dedup_single_llm=dedup_single_llm,
         dedup_batch_llm=dedup_batch_llm,
         merge_llm=merge_llm,
+        forget_llm=forget_llm,
         layer_annotator=_optional_layer_annotator(config),
         router=optional_router(config),
         dedup_medium_similarity=config.get("dedup_medium_similarity", 0.7),

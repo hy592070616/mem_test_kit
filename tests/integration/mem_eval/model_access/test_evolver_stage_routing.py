@@ -146,6 +146,33 @@ class EvolverStageRoutingTests(unittest.TestCase):
         self.assertEqual(batch.stage, "dedup.batch")
         self.assertEqual(merge.stage, "merge")
 
+        from mem_eval.model_access.evolver_adapter import _resolve_optional_stage_llm
+
+        fallback_forget = _resolve_optional_stage_llm(evolver_cfg, "forget_llm", "forget", single)
+        self.assertIs(fallback_forget, single)
+
+        forget_ctx = Config.from_dict(
+            {
+                "globals": {
+                    "llm_model": "test-model",
+                    "llm_base_url": "http://127.0.0.1:1/v1",
+                    "llm_api_key": "test-key",
+                },
+                "llm": {
+                    "default": {"target": "evaluation_llm", "params": {"stage": "extract"}},
+                    "dedup": {"target": "evaluation_llm", "params": {"stage": "dedup.single"}},
+                    "forget": {"target": "evaluation_llm", "params": {"stage": "forget"}},
+                },
+                "evolver": {
+                    "default": {"target": "orchestrating_evaluation", "params": {"llm": "default"}},
+                },
+            }
+        ).context()
+        forget = _resolve_optional_stage_llm(
+            _evolver_cfg(forget_ctx), "forget_llm", "forget", single
+        )
+        self.assertEqual(forget.stage, "forget")
+
         empty_ctx = Config.from_dict(
             {"evolver": {"default": {"target": "orchestrating_evaluation", "params": {}}}}
         ).context()
@@ -160,6 +187,49 @@ class EvolverStageRoutingTests(unittest.TestCase):
             self.assertRaisesRegex(ValidationError, "EchoLLM unexpectedly"),
         ):
             _resolve_stage_llm(evolver_cfg, "dedup_single_llm", "dedup")
+
+    def test_resolve_forget_routes_to_forget_stage_llm_and_resets_stage(self) -> None:
+        from jiuwen_memory.common.type_def import MemoryUnit, Segment
+        from jiuwen_memory.construction.evolver_impl.orchestrating_evolver import (
+            OrchestratingEvolver,
+        )
+
+        from mem_eval.model_access.evolver_adapter import EvaluationEvolver, StageRoutingLLM
+
+        single = RecordingLLM("dedup.single", response='{"targets": []}')
+        batch = RecordingLLM("dedup.batch")
+        merge = RecordingLLM("merge")
+        forget = RecordingLLM("forget", response='{"targets": ["e1"]}')
+        evolver = object.__new__(EvaluationEvolver)
+        # pylint: disable=protected-access
+        evolver._dedup_single_stage_llm = single
+        evolver._dedup_batch_stage_llm = batch
+        evolver._merge_stage_llm = merge
+        evolver._forget_stage_llm = forget
+        evolver._llm = StageRoutingLLM(single, batch, merge, forget)
+        request = MemoryUnit(id="req-1", segments=[Segment(content="forget my phone number")])
+        candidate = MemoryUnit(id="cand-1", segments=[Segment(content="phone: 123456")])
+
+        def _fake_resolve_forget(
+            self_evolver: Any,
+            req: MemoryUnit,
+            cands: list[MemoryUnit],
+        ) -> list[str]:
+            del req
+            response = self_evolver._llm.chat([], temperature=0)
+            self.assertIn("e1", response)
+            return [cands[0].id]
+
+        with mock.patch.object(
+            OrchestratingEvolver, "resolve_forget", new=_fake_resolve_forget, create=True
+        ):
+            selected = evolver.resolve_forget(request, [candidate])
+
+        self.assertEqual(selected, [candidate.id])
+        self.assertEqual(forget.calls, 1)
+        self.assertEqual(single.calls, 0)
+        with self.assertRaisesRegex(RuntimeError, "stage was not set"):
+            evolver._llm.chat([])
 
 
 if __name__ == "__main__":

@@ -69,6 +69,7 @@ _LLM_STAGE_LABELS: dict[str, str] = {
     "dedup.single": "单条去重",
     "dedup.batch": "批量去重",
     "merge": "记忆合并",
+    "forget": "记忆遗忘",
     "query_rewrite": "查询改写",
     "retrieval": "记忆检索",
     "answer": "答案生成",

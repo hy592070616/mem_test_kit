@@ -28,6 +28,7 @@ NATIVE_PHASE = {
     "dedup.single": "history",
     "dedup.batch": "history",
     "merge": "history",
+    "forget": "history",
     "query_rewrite": "retrieval",
     "answer": "answer",
     "judge": "judge",
