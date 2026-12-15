@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 from mem_eval_workbench.server.services import (
     daily_index,
     daily_live,
@@ -309,3 +311,34 @@ def test_inactive_time_boxed_batch_retains_unstarted_planned_targets(tmp_path: P
         "skipped_time_boxed",
         "incomplete",
     ]
+
+
+def test_completed_competitor_job_progress_is_cached_by_report_stat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    comp_dir = tmp_path / "mnemotree__mnemotree_default_top50"
+    _write_json(
+        comp_dir / "run-spec.json",
+        {"subject": {"subject_id": "mnemotree", "subject_type": "competitor"}},
+    )
+    _write_json(comp_dir / "history-h0.json", {"status": "complete"})
+    _write_json(comp_dir / "daily_eval_report.json", {"version": 1})
+
+    calls = 0
+    # pylint: disable=protected-access
+    orig = job_progress._read_competitor_job_progress
+
+    def counted(path: Path) -> dict[str, dict[str, int]]:
+        nonlocal calls
+        calls += 1
+        return orig(path)
+
+    monkeypatch.setattr(job_progress, "_read_competitor_job_progress", counted)
+    # pylint: disable=protected-access
+    job_progress._cached_completed_competitor_progress.cache_clear()
+
+    first = job_progress.read_job_progress(comp_dir)
+    second = job_progress.read_job_progress(comp_dir)
+    assert first == second
+    assert first["history_build"]["succeeded"] == 1
+    assert calls == 1

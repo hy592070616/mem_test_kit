@@ -1,7 +1,7 @@
 // Tasks & Daily Suites management page (#/tasks).
 import { refreshMarkup } from "../core/refresh.js";
 import { api } from "../core/api.js";
-import { taskData } from "../components/page-data.js";
+import { isValidTaskBundle, taskData } from "../components/page-data.js";
 import { readViewCache, writeViewCache } from "../core/cache.js";
 import { applyProgressWidths, btn, confirmModal, empty, header, metric, notify, openUnifiedDiff } from "../core/dom.js";
 import { escapeHTML, opt } from "../core/format.js";
@@ -28,13 +28,14 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
   let usedCacheSig = null;
   if (!bundle && !query && !opts.fresh && state.settings) {
     const cached = readViewCache("tasks");
-    if (cached) { bundle = cached.value; usedCacheSig = cached.sig; }
+    if (cached && isValidTaskBundle(cached.value)) { bundle = cached.value; usedCacheSig = cached.sig; }
   }
   if (!bundle) {
     bundle = await fetchFresh();
     if (gen !== state.generation) return;
-    writeViewCache("tasks", bundle);
+    if (isValidTaskBundle(bundle)) writeViewCache("tasks", bundle);
   }
+  const bundleDegraded = !isValidTaskBundle(bundle);
   const { items, dailyRunsResp, plansResp } = bundle;
   if (gen !== state.generation) return;
   const dailyRuns = dailyRunsResp?.runs || [];
@@ -308,11 +309,13 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
     renderRows();
   };
   renderRows();
+  if (bundleDegraded) main.querySelector("#refresh-state").textContent = "批次列表加载失败，正在自动重试…";
   if (jumpToPlans && opts.preserveScroll == null) schedPanel.scrollIntoView({ block: "start" });
 
+  let freshRevalidating = usedCacheSig !== null;
   if (usedCacheSig !== null) {
     fetchFresh().then((freshBundle) => {
-      if (gen !== state.generation) return;
+      if (gen !== state.generation || !isValidTaskBundle(freshBundle)) return;
       const nextEntry = writeViewCache("tasks", freshBundle);
       if (nextEntry.sig === usedCacheSig) return;
       const focused = document.activeElement;
@@ -320,10 +323,16 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
       const y = window.scrollY;
       clearScheduledPoll(); stopLiveClockTicker();
       listPage(gen, "", defaultsP, { prefetched: freshBundle, fresh: true }).then(() => { if (gen === state.generation) window.scrollTo(0, y); });
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      freshRevalidating = false;
+    });
   }
   // Keep the editor mounted during polling, including when a batch finishes.
   function scheduleRefresh() {
+    if (bundleDegraded) {
+      scheduleVisiblePoll(refresh, 1500);
+      return;
+    }
     const busy = runningExecCount || liveStatus?.active !== false || panelBusy();
     scheduleVisiblePoll(refresh, busy ? 5000 : 30000);
   }
@@ -369,7 +378,7 @@ export async function listPage(gen, query, defaultsP, opts = {}) {
       }
     }
     if (same && (status.active || singles.length)) renderRows();
-    if (!changed || panelBusy()) return scheduleRefresh();
+    if (!changed || panelBusy() || freshRevalidating) return scheduleRefresh();
     const focused = document.activeElement;
     if (main.contains(focused) && focused?.matches("input, select, textarea")) return scheduleRefresh();
     triggerRoute({ preserveScroll: window.scrollY, fresh: true, silent: true });

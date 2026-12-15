@@ -4,13 +4,18 @@ import { readViewCache, warmViewCache } from "../core/cache.js";
 import { state } from "../core/state.js";
 import { fetchPlans } from "./routine-plans.js";
 
+export function isValidTaskBundle(bundle) {
+  const resp = bundle?.dailyRunsResp;
+  return Boolean(resp && !resp.degraded && resp.active !== null && resp.active !== undefined);
+}
+
 export async function taskData(defaults) {
   const [, items, dailyRunsResp, plansResp] = await Promise.all([
     defaults,
     api("/api/tasks?standalone=true"),
     api("/api/daily/runs").catch(error => {
       if (error.name === "AbortError") throw error;
-      return { runs: [], active: null };
+      return { runs: [], active: null, degraded: true };
     }),
     fetchPlans(),
   ]);
