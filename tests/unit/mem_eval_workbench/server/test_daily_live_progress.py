@@ -356,3 +356,44 @@ def test_resolve_batch_timing_exposes_stable_deadline_iso() -> None:
         },
     )
     assert timing["deadline_iso"] == "2026-12-16T08:00:00+08:00"
+
+
+def test_list_daily_runs_sorts_by_started_at_desc_with_batch_id_fallback(tmp_path: Path) -> None:
+    reports = tmp_path / "reports"
+    _write_json(
+        reports / "2026-12-15_10-35-05" / ".console-suite" / "suite.json",
+        {
+            "batch_id": "2026-12-15_10-35-05",
+            "started_at": "2026-12-15T02:35:05+00:00",
+            "targets": ["agent_memory__baseline_top50"],
+        },
+    )
+    _write_json(
+        reports / "2026-12-15" / ".console-suite" / "suite.json",
+        {
+            "batch_id": "2026-12-15",
+            "started_at": "2026-12-15T08:17:04+00:00",
+            "targets": ["agent_memory__baseline_top50"],
+        },
+    )
+    (reports / "2026-12-14").mkdir(parents=True, exist_ok=True)
+    (reports / "2026-12-16").mkdir(parents=True, exist_ok=True)
+
+    listed = daily_index.list_daily_runs(reports)
+    assert [row["batch_id"] for row in listed["runs"]] == [
+        "2026-12-16",
+        "2026-12-15",
+        "2026-12-15_10-35-05",
+        "2026-12-14",
+    ]
+
+    listed_active = daily_index.list_daily_runs(
+        reports,
+        active_status={
+            "active": True,
+            "batch_id": "2026-12-14",
+            "status": "running",
+            "phase": "running",
+        },
+    )
+    assert listed_active["runs"][0]["batch_id"] == "2026-12-14"

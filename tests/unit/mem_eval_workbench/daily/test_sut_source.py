@@ -7,8 +7,9 @@ import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from mem_eval_workbench.daily import runner, sut_source
+from mem_eval_workbench.daily import runner, sut_source, sut_source_git
 from mem_eval_workbench.reporting import daily_report
 
 
@@ -346,6 +347,144 @@ class TrendIsolationTests(unittest.TestCase):
             doc, _ = daily_report.generate_report_for_run(custom_dir)
             self.assertTrue(doc["1_test_subject"]["is_custom_branch"])
             self.assertEqual(doc["1_test_subject"]["ref"], "PR#559")
+
+
+class SutSourceGitRetryTests(unittest.TestCase):
+    """Tests for low-speed stall detection, bounded retries, and error diagnostics in run_git."""
+
+    def test_remote_fetch_injects_low_speed_flags_and_retries_transient_error(self) -> None:
+        repo_url = "https://github.com/xy3pe/mem_test_kit.git"
+        calls: list[list[str]] = []
+        sleeps: list[float] = []
+        responses = [
+            subprocess.CompletedProcess(
+                ["git"],
+                128,
+                stdout="",
+                stderr=(
+                    "fatal: unable to access 'https://github.com/xy3pe/mem_test_kit.git/': "
+                    "Operation too slow. Less than 1000 bytes/sec transferred the last 20 seconds"
+                ),
+            ),
+            subprocess.CompletedProcess(["git"], 0, stdout="", stderr=""),
+        ]
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(cmd)
+            return responses[len(calls) - 1]
+
+        with (
+            patch("mem_eval_workbench.daily.sut_source_git.subprocess.run", side_effect=fake_run),
+            patch("mem_eval_workbench.daily.sut_source_git.time.sleep", side_effect=sleeps.append),
+        ):
+            proc = sut_source_git.run_git(
+                ["--git-dir", "/tmp/m.git", "fetch", "--no-tags", "--", repo_url, "master"],
+                repo_url=repo_url,
+                timeout=120.0,
+            )
+
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("http.lowSpeedLimit=1000", calls[0])
+        self.assertIn("http.lowSpeedTime=20", calls[0])
+        self.assertEqual(sleeps, [1.0])
+
+    def test_remote_fetch_timeout_retries_three_times_and_names_repo(self) -> None:
+        repo_url = "https://github.com/xy3pe/mem_test_kit.git"
+        calls: list[float] = []
+
+        def fake_run(_cmd: list[str], **kwargs: object) -> None:
+            timeout_val = kwargs["timeout"]
+            assert isinstance(timeout_val, (int, float))
+            calls.append(float(timeout_val))
+            raise subprocess.TimeoutExpired(["git"], float(timeout_val))
+
+        with (
+            patch("mem_eval_workbench.daily.sut_source_git.subprocess.run", side_effect=fake_run),
+            patch("mem_eval_workbench.daily.sut_source_git.time.sleep"),
+            self.assertRaises(sut_source_git.SUTSourceError) as ctx,
+        ):
+            sut_source_git.run_git(
+                ["--git-dir", "/tmp/m.git", "fetch", "--no-tags", "--", repo_url, "master"],
+                repo_url=repo_url,
+                timeout=120.0,
+            )
+
+        self.assertEqual(len(calls), 3)
+        self.assertLessEqual(calls[0], 60.0)
+        self.assertIn("xy3pe/mem_test_kit", str(ctx.exception))
+        self.assertIn(">120s", str(ctx.exception))
+
+    def test_non_retryable_remote_error_fails_immediately_without_retry(self) -> None:
+        repo_url = "https://github.com/xy3pe/mem_test_kit.git"
+        calls = 0
+
+        def fake_run(_cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            nonlocal calls
+            calls += 1
+            return subprocess.CompletedProcess(
+                ["git"],
+                128,
+                stdout="",
+                stderr=(
+                    "remote: Repository not found.\n"
+                    "fatal: repository 'https://github.com/xy3pe/mem_test_kit.git/' not found"
+                ),
+            )
+
+        with (
+            patch("mem_eval_workbench.daily.sut_source_git.subprocess.run", side_effect=fake_run),
+            patch("mem_eval_workbench.daily.sut_source_git.time.sleep") as mock_sleep,
+        ):
+            proc = sut_source_git.run_git(
+                ["ls-remote", "--", repo_url, "refs/heads/master"],
+                repo_url=repo_url,
+                timeout=20.0,
+            )
+
+        self.assertEqual(proc.returncode, 128)
+        self.assertEqual(calls, 1)
+        mock_sleep.assert_not_called()
+
+    def test_fetch_commit_skips_fallback_ref_when_network_error_persists(self) -> None:
+        repo_url = "https://github.com/xy3pe/mem_test_kit.git"
+        failed = subprocess.CompletedProcess(
+            ["git"],
+            128,
+            stdout="",
+            stderr="fatal: unable to access 'https://github.com/xy3pe/mem_test_kit.git/': "
+            "Failed to connect to github.com port 443: Connection timed out",
+        )
+        with (
+            patch(
+                "mem_eval_workbench.daily.sut_source_git.run_git", return_value=failed
+            ) as mock_git,
+            self.assertRaises(sut_source_git.SUTSourceError) as ctx,
+        ):
+            sut_source_git.fetch_commit_into_mirror(
+                Path("/tmp/mirror.git"),
+                repo_url,
+                "master",
+                allow_file_protocol=False,
+                timeout=120.0,
+            )
+
+        self.assertEqual(mock_git.call_count, 1)
+        self.assertIn("Connection timed out", str(ctx.exception))
+
+    def test_local_git_call_skips_low_speed_flags_and_retries(self) -> None:
+        seen_cmds: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            seen_cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 128, stdout="", stderr="Connection timed out")
+
+        with patch("mem_eval_workbench.daily.sut_source_git.subprocess.run", side_effect=fake_run):
+            proc = sut_source_git.run_git(["rev-parse", "HEAD"], timeout=10.0)
+
+        self.assertEqual(proc.returncode, 128)
+        self.assertEqual(len(seen_cmds), 1)
+        self.assertFalse(any("lowSpeed" in part for part in seen_cmds[0]))
 
 
 if __name__ == "__main__":

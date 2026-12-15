@@ -506,6 +506,22 @@ def _build_batch_summary(
     }
 
 
+def _batch_sort_key(run: Mapping[str, Any]) -> tuple[int, float, str]:
+    active_rank = 1 if run.get("active") else 0
+    started_ts = daily_live.parse_iso_epoch(str(run.get("started_at") or ""))
+    batch_id = str(run.get("batch_id") or "")
+    if started_ts is None:
+        if len(batch_id) == 19 and "_" in batch_id:
+            day_part, time_part = batch_id.split("_", 1)
+            fallback_iso = f"{day_part}T{time_part.replace('-', ':')}+08:00"
+        elif len(batch_id) == 10:
+            fallback_iso = f"{batch_id}T00:00:00+08:00"
+        else:
+            fallback_iso = ""
+        started_ts = daily_live.parse_iso_epoch(fallback_iso)
+    return (active_rank, started_ts if started_ts is not None else -1.0, batch_id)
+
+
 def list_daily_runs(
     reports_root: Path,
     *,
@@ -530,6 +546,7 @@ def list_daily_runs(
                     active_status=active_status,
                 )
             )
+    runs.sort(key=_batch_sort_key, reverse=True)
     return {"runs": runs, "active": dict(active_status) if active_status else None}
 
 
