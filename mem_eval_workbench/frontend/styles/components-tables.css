@@ -125,7 +125,7 @@ tr.diff-changed td { background: var(--warn-bg); }
   display: inline-flex;
   flex-direction: column;
   gap: 5px;
-  width: 124px;
+  min-width: 124px;
   vertical-align: middle;
 }
 .progress-head {
@@ -162,6 +162,12 @@ tr.diff-changed td { background: var(--warn-bg); }
 .progress-fill.failed,
 .progress-fill.interrupted { background: var(--fail-ink); }
 .progress-fill.draft { background: var(--line-strong); }
+.progress-sub {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
 .selected-task { background: var(--soft); }
 @media (max-width: 740px) {
   .task-table,
@@ -197,6 +203,7 @@ tr.diff-changed td { background: var(--warn-bg); }
   .task-table td:nth-child(5)::before { content: "执行进度"; }
   .task-table td:nth-child(6)::before { content: "评测均分"; }
   .task-table td:nth-child(5) small { display: inline; margin-left: 6px; }
+  .task-table td:nth-child(5) .progress-sub { display: block; margin-left: 0; white-space: normal; }
   .task-table td:last-child { grid-column: 1 / -1; }
   .task-table .task-links { flex-wrap: wrap; justify-content: flex-start; }
   .task-table .progress-cell { width: min(220px, 100%); }

@@ -397,3 +397,22 @@ def test_list_daily_runs_sorts_by_started_at_desc_with_batch_id_fallback(tmp_pat
         },
     )
     assert listed_active["runs"][0]["batch_id"] == "2026-12-14"
+
+
+def test_build_daily_spawn_env_enables_unbuffered_python_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mem_eval_workbench.server.services import daily_process
+    from mem_eval_workbench.server.services.daily_trigger_service import DailyRunLaunchContext
+
+    monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)
+    bench = tmp_path / "bench"
+    kit = tmp_path / "kit"
+    sut = tmp_path / "sut"
+    reports = tmp_path / "reports"
+    for folder in (bench, kit, sut, reports):
+        folder.mkdir(parents=True, exist_ok=True)
+    ctx = DailyRunLaunchContext(bench=bench, kit=kit, sut=sut)
+    env = daily_process.build_daily_spawn_env(ctx, reports)
+    assert env["PYTHONUNBUFFERED"] == "1"

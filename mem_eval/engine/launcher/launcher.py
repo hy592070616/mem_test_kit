@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import subprocess
 import threading
@@ -52,6 +53,10 @@ from mem_eval.engine.launcher.manifest import (
     CanonicalLauncherError,
     CanonicalRunIdentity,
 )
+from mem_eval.engine.launcher.progress_heartbeat import (
+    ProgressHeartbeat,
+    resolve_heartbeat_seconds,
+)
 from mem_eval.engine.lifecycle.history_store_snapshot import HistoryStoreSnapshot
 from mem_eval.engine.lifecycle.store_reuse_match import READONLY_REUSE_PURPOSE
 from mem_eval.metrics.evaluation_report import QueryEvaluation
@@ -84,10 +89,15 @@ class CanonicalLauncherConfig:
     worker_runtime: Callable[..., Any] | None = None
     milvus_client_factory: Callable[[str], Any] | None = None
     cutoffs: tuple[int, ...] | None = None
+    heartbeat_seconds: float | None = None
 
     def __post_init__(self) -> None:
         if self.workers <= 0 or self.lease_seconds <= 0 or self.poll_seconds <= 0:
             raise ValueError("workers, lease, and poll interval must be positive")
+        if self.heartbeat_seconds is not None and (
+            not math.isfinite(self.heartbeat_seconds) or self.heartbeat_seconds < 0
+        ):
+            raise ValueError("heartbeat_seconds must be non-negative and finite")
         has_root = bool(self.reuse_result_root)
         has_run = bool((self.reuse_run_id or "").strip())
         if has_root != has_run:
@@ -134,6 +144,12 @@ class CanonicalLauncher:
         self._load_lock = threading.Lock()
         self._loaded_reused_histories: set[str] = set()
         self._milvus_releaser = MilvusCollectionReleaser(cfg.milvus_client_factory)
+        self.heartbeat_seconds = resolve_heartbeat_seconds(cfg.heartbeat_seconds)
+        self._heartbeat = ProgressHeartbeat(
+            run_id=cfg.identity.run_id,
+            interval_seconds=self.heartbeat_seconds,
+            jobs_provider=self.scheduler.jobs,
+        )
         self._progress_lock = threading.Lock()
         self._progress: Counter[tuple[str, str]] = Counter()
 
@@ -170,9 +186,12 @@ class CanonicalLauncher:
                 on_job_finished=self._maybe_release_settled_history,
             ),
         )
+        self._heartbeat.seed_jobs(self.scheduler.jobs())
+        self._heartbeat.start()
         try:
             jobs_result = pool.run()
         finally:
+            self._heartbeat.stop()
             self._milvus_releaser.close()
 
         snapshot = self.scheduler.status()
@@ -240,7 +259,26 @@ class CanonicalLauncher:
         return env
 
     def _execute_job(self, job: EvaluationJob) -> HistoryQueryWorkerOutcome:
-        outcome = self._run_job_process(job)
+        worker_log = (
+            self.experiment_root / "canonical-worker" / job.kind / job.job_id / "worker.log"
+        )
+        self._heartbeat.mark_started(
+            job.job_id,
+            job.kind,
+            worker_log,
+            attempt=job.lease_epoch,
+        )
+        completed = False
+        try:
+            outcome = self._run_job_process(job)
+            completed = True
+        finally:
+            self._heartbeat.mark_finished(
+                job.job_id,
+                job.kind,
+                completed=completed,
+                attempt=job.lease_epoch,
+            )
         with self._progress_lock:
             self._progress[(job.kind, outcome.status)] += 1
             done = sum(n for (kind, _), n in self._progress.items() if kind == job.kind)
