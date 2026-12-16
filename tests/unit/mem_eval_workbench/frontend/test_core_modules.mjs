@@ -297,6 +297,13 @@ test("tasks list helpers filter orphan batch mirrors, paginate, format concise t
     assert.match(liveQeRunning, /progress-bar/);
     assert.match(liveQeRunning, /284\/422 题/);
     assert.match(liveQeRunning, /67\.3%/);
+    assert.match(liveQeRunning, /构建历史 29\/108（4 并发）/);
+    const liveQeAfterBuildDone = renderProgressCell(null, null, "running", {
+      history_build: { total: 108, succeeded: 108, running: 0 },
+      query_eval: { total: 422, succeeded: 284, running: 8 },
+    });
+    assert.match(liveQeAfterBuildDone, /progress-bar/);
+    assert.equal(liveQeAfterBuildDone.includes("构建历史"), false);
     const liveHbOnly = renderProgressCell(null, null, "running", {
       history_build: { total: 108, succeeded: 29, running: 4 },
       query_eval: { total: 422, succeeded: 0, running: 0 },

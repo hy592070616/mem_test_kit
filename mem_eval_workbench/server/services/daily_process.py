@@ -108,6 +108,7 @@ def build_daily_spawn_env(
     deadline_at: str | None = None,
 ) -> dict[str, str]:
     env = dict(os.environ)
+    env["PYTHONUNBUFFERED"] = "1"
     alert_root = _resolve_alert_root(context, reports_root)
     env.update(ops_service.alert_env_overrides(alert_root))
     if context.credential:

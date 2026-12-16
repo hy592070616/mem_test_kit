@@ -76,7 +76,13 @@ export function renderProgressCell(done, planned, status, jobs = null) {
     }
     const rate = (100 * effDone) / effPlanned;
     const pctWidth = Math.max(0, Math.min(100, rate));
-    return `<div class="progress-cell"><div class="progress-head"><strong>${percent(rate)}</strong><small>${effDone}/${effPlanned} 题</small></div><div class="progress-bar" aria-hidden="true"><span class="progress-fill ${escapeHTML(status)}" data-progress-pct="${pctWidth.toFixed(2)}"></span></div></div>`;
+    const hbDone = Number(hb?.succeeded || 0);
+    const hbTotal = Number(hb?.total || 0);
+    const hbRunning = Number(hb?.running || 0);
+    const hbSub = hbTotal > 0 && (hbRunning > 0 || hbDone < hbTotal)
+      ? `<small class="progress-sub">${escapeHTML(`构建历史 ${hbDone}/${hbTotal}${hbRunning ? `（${hbRunning} 并发）` : ""}`)}</small>`
+      : "";
+    return `<div class="progress-cell"><div class="progress-head"><strong>${percent(rate)}</strong><small>${effDone}/${effPlanned} 题</small></div><div class="progress-bar" aria-hidden="true"><span class="progress-fill ${escapeHTML(status)}" data-progress-pct="${pctWidth.toFixed(2)}"></span></div>${hbSub}</div>`;
   }
   if (done == null || !planned) {
     return `<div class="suite-summary-cell"><strong>—</strong><small>— / ${planned ?? "—"} 题</small></div>`;
