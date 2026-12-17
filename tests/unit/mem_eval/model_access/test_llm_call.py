@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import tempfile
+import threading
 import unittest
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -450,6 +452,109 @@ class LLMCallTests(unittest.TestCase):
         self.assertEqual(parse_cache_bypass_stages("*"), frozenset(LLMStage))
         with self.assertRaises(ValueError):
             parse_cache_bypass_stages("answer,not_a_stage")
+
+    def test_english_dashscope_inappropriate_content_400_is_classified_as_content_policy(
+        self,
+    ) -> None:
+        bodies = (
+            {
+                "error": {
+                    "type": "invalid_request_error",
+                    "code": "400",
+                    "message": (
+                        "litellm.BadRequestError: DashscopeException - Output data may contain "
+                        "inappropriate content. For details, see: "
+                        "https://help.aliyun.com/zh/model-studio/error-code#inappropriate-content."
+                    ),
+                }
+            },
+            {
+                "error": {
+                    "type": "invalid_request_error",
+                    "code": "400",
+                    "message": (
+                        "litellm.BadRequestError: DashscopeException - Input text data may "
+                        "contain inappropriate content.."
+                    ),
+                }
+            },
+            {
+                "error": {
+                    "type": "invalid_request_error",
+                    "code": "data_inspection_failed",
+                    "message": "Input data may contain inappropriate content.",
+                }
+            },
+        )
+        for body in bodies:
+            reset_content_policy_block()
+            transport = FakeTransport([response(400, body), success()])
+            with self.assertRaises(ContentPolicyRejected):
+                self.call(transport).execute(request(), ModelCallContext(run_id="run"))
+            self.assertEqual(len(transport.calls), 1)
+            self.assertTrue(content_policy_was_blocked())
+
+    def test_dashscope_non_policy_400_remains_invalid_request(self) -> None:
+        body = {
+            "error": {
+                "type": "invalid_request_error",
+                "code": "400",
+                "message": (
+                    "litellm.BadRequestError: DashscopeException - Invalid parameter max_tokens"
+                ),
+            }
+        }
+        transport = FakeTransport([response(400, body), success()])
+        with self.assertRaises(ModelCallError) as raised:
+            self.call(transport).execute(request(), ModelCallContext(run_id="run"))
+        self.assertEqual(raised.exception.failure_class, FailureClass.INVALID_REQUEST)
+        self.assertFalse(content_policy_was_blocked())
+
+    def test_model_call_boundary_promotes_wrapped_and_child_thread_content_policy(self) -> None:
+        def _worker_mark() -> None:
+            mark_content_policy_blocked()
+
+        with (
+            self.assertRaises(ContentPolicyRejected),
+            model_call_boundary(ModelCallContext(run_id="run")),
+        ):
+            ctx = contextvars.copy_context()
+            thread = threading.Thread(target=ctx.run, args=(_worker_mark,))
+            thread.start()
+            thread.join()
+            raise RuntimeError("unexpected write failure")
+
+        original = ContentPolicyRejected("blocked by upstream", attempts=1, status_code=400)
+        outer = RuntimeError("unexpected write failure")
+        with (
+            self.assertRaises(ContentPolicyRejected) as promoted_ctx,
+            model_call_boundary(ModelCallContext(run_id="run")),
+        ):
+            try:
+                raise original
+            except ContentPolicyRejected as exc:
+                raise outer from exc
+        promoted = promoted_ctx.exception
+        self.assertIsNot(promoted, original)
+        self.assertIs(promoted.__cause__, outer)
+        self.assertIs(outer.__cause__, original)
+        self.assertIsNone(original.__cause__)
+        self.assertEqual(promoted.status_code, 400)
+
+        with (
+            self.assertRaises(ContentPolicyRejected),
+            model_call_boundary(ModelCallContext(run_id="run")),
+        ):
+            raise ExceptionGroup("batch write failed", [ValueError("other"), original])
+
+        with (
+            self.assertRaises(ContentPolicyRejected),
+            model_call_boundary(ModelCallContext(run_id="run")),
+        ):
+            try:
+                raise original
+            except ContentPolicyRejected:
+                raise RuntimeError("wrapped with unrelated cause") from ValueError("cause")
 
 
 if __name__ == "__main__":

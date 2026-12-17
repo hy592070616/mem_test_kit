@@ -85,6 +85,26 @@ class StageMappingTests(unittest.TestCase):
         self.assertEqual(protocol_issue(LLMStage.QUERY_REWRITE, "  "), "empty_output")
         self.assertEqual(protocol_issue(LLMStage.MERGE, "merged"), "")
 
+    def test_extract_protocol_rejects_non_object_list_items(self) -> None:
+        self.assertEqual(protocol_issue(LLMStage.EXTRACT, "[]"), "")
+        self.assertEqual(protocol_issue(LLMStage.EXTRACT, '[{"content": "ok"}]'), "")
+        self.assertEqual(
+            protocol_issue(LLMStage.EXTRACT, '{"content": "ok", "tags": ["a", "b"]}'), ""
+        )
+        self.assertEqual(protocol_issue(LLMStage.EXTRACT, '{"memories": [{"content": "ok"}]}'), "")
+        self.assertEqual(
+            protocol_issue(LLMStage.EXTRACT, '["str1", "str2", "str3"] trailing text'),
+            "expected_json_object_items",
+        )
+        self.assertEqual(
+            protocol_issue(LLMStage.EXTRACT, '{"memories": ["str1", "str2"]}'),
+            "expected_json_object_items",
+        )
+        self.assertEqual(
+            protocol_issue(LLMStage.EXTRACT, '{"items": ["str1"]}'),
+            "expected_json_object_items",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

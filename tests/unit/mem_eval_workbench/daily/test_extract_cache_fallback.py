@@ -124,6 +124,45 @@ class ExtractCacheFallbackTests(unittest.TestCase):
         self.assertTrue(str(rows[0].get("cache_write_rejected", "")).startswith("protocol_issue:"))
         self.assertEqual(rows[-1].get("cache_status"), "hit")
 
+    def test_extract_string_array_is_not_cached_and_retries_with_refresh(self) -> None:
+        bad_content = '["fact one", "fact two", "fact three"] trailing note'
+        good_content = json.dumps([{"content": "User likes coffee", "source_id": "2"}])
+        upstream = _CountingUpstream(
+            lambda n, _p: _chat_body(bad_content if n == 1 else good_content, msg_id=f"s-{n}")
+        )
+        transport = rt.LocalTransport(
+            upstream=upstream,
+            event_log_path=self.events_log,
+            llm_cache_mode="read-write",
+        )
+        cfg = LLMCallConfig(
+            endpoint="http://127.0.0.1:9999/v1/chat/completions",
+            api_key="sk-test",
+            stage=LLMStage.EXTRACT,
+            policy=CallPolicy(max_attempts=2, attempt_timeout_seconds=30, deadline_seconds=60),
+            cache_profile="exact-chat-v1",
+            retry_protocol_issue=True,
+        )
+        caller = LLMCall(cfg, transport=transport)
+        req = LLMRequest(
+            model="DeepSeek-V4.1-Flash-1214",
+            messages=({"role": "user", "content": "ID 2: I like coffee."},),
+            max_tokens=512,
+        )
+        ctx = ModelCallContext(
+            run_id="r1",
+            sample_id="21436231",
+            query_id="21436231",
+            correlation_id="corr-21436231",
+        )
+        result = caller.execute(req, ctx)
+        self.assertEqual(result.content, good_content)
+        self.assertEqual(upstream.calls, 2)
+        rows = [json.loads(line) for line in self.events_log.read_text("utf-8").splitlines()]
+        self.assertEqual(
+            rows[0].get("cache_write_rejected"), "protocol_issue:expected_json_object_items"
+        )
+
     def test_protocol_issue_and_enqueue_false_log_rejection_reasons(self) -> None:
         content = json.dumps([{"content": "User likes tea", "source_id": "1"}])
         upstream = _CountingUpstream(lambda _n, _p: _chat_body(content, msg_id="drop-1"))
