@@ -32,7 +32,7 @@ export function inspectorShellHtml(initialTask, taskCount) {
         </div>
         <div class="mi-topbar-right">
           <span id="mi-mode-pill" class="mi-mode-pill is-snapshot" title="正在检测存储后端状态">○ 加载中…</span>
-          <a id="mi-report-link" class="btn btn-sm" target="_blank" rel="noopener noreferrer" hidden>打开完整报告 ↗</a>
+          <a id="mi-report-link" class="btn btn-sm" hidden>打开完整报告</a>
         </div>
       </header>
       <div id="mi-mcp-host" class="mi-mcp-host" hidden></div>

@@ -136,7 +136,7 @@ export async function dailyPage(gen, query, opts = {}) {
       .map(({ day, runs }) => {
         const isOpen = q ? " open" : "";
         const headLinks = `<span class="daily-batch-actions"><a href="#/suite/${encodeURIComponent(day.date)}">查看完整批次 →</a>${
-          day.has_summary ? `<a href="/daily-reports/${encodeURIComponent(day.date)}/daily-summary.html" target="_blank" rel="noopener noreferrer">批次汇总对比 ↗</a>` : ""
+          day.has_summary ? `<a href="/daily-reports/${encodeURIComponent(day.date)}/daily-summary.html">批次汇总对比</a>` : ""
         }</span>`;
         const primaryRun =
           runs.find((r) => r.subject_id === "agent_memory" && r.config_group === "baseline_top50" && r.score != null) ||
@@ -158,7 +158,7 @@ export async function dailyPage(gen, query, opts = {}) {
               <td class="col-fit num">${fmtMs(r.write_p50_ms)}</td>
               <td class="col-fit num">${fmtSec(r.e2e_p50_s)}</td>
               <td class="col-fit num">${escapeHTML(tokTxt)}</td>
-              <td class="col-fit col-actions">${r.has_html ? `<a href="${rUrl}" target="_blank" rel="noopener noreferrer">查看报告 ↗</a>` : '<span class="muted">仅 JSON</span>'}</td>
+              <td class="col-fit col-actions">${r.has_html ? `<a href="${rUrl}">查看报告</a>` : '<span class="muted">仅 JSON</span>'}</td>
             </tr>`;
           })
           .join("");

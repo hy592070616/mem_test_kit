@@ -36,7 +36,7 @@ export function cacheSwitch(key, enabled, label) {
 }
 
 export const reportUrl = (id) => `/reports/${encodeURIComponent(id)}/daily_eval_report.html`;
-export const reportLink = (id) => `<a href="${reportUrl(id)}" target="_blank" rel="noopener">查看报告 ↗</a>`;
+export const reportLink = (id) => `<a href="${reportUrl(id)}">查看报告</a>`;
 export const storageLink = (id) => `<a href="#/storage?task=${encodeURIComponent(id)}">记忆检视</a>`;
 
 export function notify(msg) {

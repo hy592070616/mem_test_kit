@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -255,15 +256,17 @@ def get_daily_trend_file(
         raise FileNotFoundError("趋势报告格式不支持")
     wb = get_workbench(request)
     target = safe_resolve_under(wb.daily_reports, f"daily-trend.{ext}")
+    embed = request.query_params.get("embed") == "1"
+    trend_back = None if embed else ("/#/daily", "返回工作台")
     if not period and target.is_file():
         data = target.read_bytes()
         if ext == "html":
-            data = inject_console_report_meta(data, route="trend")
+            data = inject_console_report_meta(data, route="trend", back_link=trend_back)
         return etag_response(
             request,
             data,
             REPORT_EXT_MIME[ext],
-            etag=file_etag(target.stat(), "trend"),
+            etag=file_etag(target.stat(), "trend-embed" if embed else "trend-v2"),
             cache_control="private, max-age=15, must-revalidate",
         )
     if period:
@@ -283,7 +286,9 @@ def get_daily_trend_file(
             media_type=REPORT_EXT_MIME["md"],
         )
     html_bytes = inject_console_report_meta(
-        render_daily_trend_html(trend_doc).encode("utf-8"), route="trend"
+        render_daily_trend_html(trend_doc).encode("utf-8"),
+        route="trend",
+        back_link=trend_back,
     )
     return Response(content=html_bytes, media_type=REPORT_EXT_MIME["html"])
 
@@ -316,7 +321,13 @@ def get_daily_summary_file(request: Request, batch_id: str, ext: str) -> Respons
     target = safe_resolve_under(wb.daily_reports, batch_id, f"daily-summary.{ext}")
     if not target.is_file():
         raise FileNotFoundError("当日汇总报告不存在")
-    return Response(content=target.read_bytes(), media_type=REPORT_EXT_MIME[ext])
+    data = target.read_bytes()
+    if ext == "html":
+        suite_href = f"/#/suite/{quote(batch_id, safe='')}"
+        data = inject_console_report_meta(
+            data, route="summary", back_link=(suite_href, "返回批次详情")
+        )
+    return Response(content=data, media_type=REPORT_EXT_MIME[ext])
 
 
 @router.get("/daily-reports/{batch_id}/{run_name}/daily_eval_config.html")
@@ -350,11 +361,13 @@ def get_daily_report_file(
     etag = file_etag(target.stat(), suffix)
     data = target.read_bytes()
     if ext == "html":
+        suite_href = f"/#/suite/{quote(batch_id, safe='')}"
         data = inject_console_report_meta(
             data,
             task_id=tid or "",
             route="daily",
             config_href=f"/daily-reports/{batch_id}/{run_name}/{CONFIG_FILENAME}",
+            back_link=(suite_href, "返回批次详情"),
         )
     return etag_response(request, data, REPORT_EXT_MIME[ext], etag=etag)
 
