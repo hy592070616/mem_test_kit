@@ -25,6 +25,36 @@ function timerFields() {
 }
 
 const competitors = [["resurface", "Resurface"], ["mnemotree", "mnemotree"]];
+const MIN_DEADLINE_WINDOW_MINUTES = 30;
+
+function parseClockMinutes(hhmm) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hhmm || "").trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+export function describeDeadlineWindow(triggerAt, deadlineAt) {
+  if (!deadlineAt) return { text: "未设置截止时间", tooShort: false, minutes: null };
+  const start = parseClockMinutes(triggerAt || "00:00");
+  const end = parseClockMinutes(deadlineAt);
+  if (start === null || end === null) return { text: "", tooShort: false, minutes: null };
+  const minutes = ((end - start) % 1440 + 1440) % 1440 || 1440;
+  const overnight = end <= start;
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  const dur = hours && mins ? `${hours} 小时 ${mins} 分钟` : hours ? `${hours} 小时` : `${mins} 分钟`;
+  if (minutes < MIN_DEADLINE_WINDOW_MINUTES) {
+    return {
+      text: `仅 ${dur}（至少 ${MIN_DEADLINE_WINDOW_MINUTES} 分钟，请确认是否填反如 08:00）`,
+      tooShort: true,
+      minutes,
+    };
+  }
+  return {
+    text: overnight ? `次日截止（约 ${dur}）` : `窗口约 ${dur}`,
+    tooShort: false,
+    minutes,
+  };
+}
 
 function codeRow(id, label) {
   const repoName = id === "sut" ? "Agent Memory 代码仓（支持 Fork）" : `${label} 代码仓`;
@@ -131,10 +161,11 @@ export function bindEditor(main, { submit, signal }) {
     let count = 0;
     function updateSelection() {
       const deadline = fields.deadline_at.value;
-      const overnight = deadline && deadline <= fields.trigger_at.value;
+      const info = describeDeadlineWindow(fields.trigger_at.value, deadline);
       form.querySelector("[data-no-deadline]").hidden = !deadline;
-      form.querySelector("#routine-deadline-hint").textContent = !deadline
-        ? "未设置截止时间" : overnight ? "次日截止" : "";
+      const hintEl = form.querySelector("#routine-deadline-hint");
+      hintEl.textContent = info.text;
+      hintEl.classList.toggle("formerror", info.tooShort);
       form.querySelector("#routine-selection").textContent = `已选 ${chosen().length} 个方案 · 每个方案 ${count} 题`;
     }
     const sample = mountRoutineSamples(form, plan, n => { count = n; updateSelection(); }, signal);
@@ -159,6 +190,10 @@ export function bindEditor(main, { submit, signal }) {
       try {
         const targets = chosen();
         if (fields.enabled.checked && !targets.length) throw Error("请至少选择 1 个运行方案");
+        const deadlineInfo = describeDeadlineWindow(fields.trigger_at.value, fields.deadline_at.value);
+        if (deadlineInfo.tooShort) {
+          throw Error(`截止时间窗口${deadlineInfo.text}`);
+        }
         await submit(plan, {
           enabled: fields.enabled.checked, trigger_at: fields.trigger_at.value,
           deadline_at: fields.deadline_at.value,

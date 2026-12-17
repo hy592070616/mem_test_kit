@@ -57,3 +57,86 @@ print(render_daily_report_html(report))
     }
   }
 });
+
+test("nested detail tables do not corrupt outer colspan, inner columns, empty row, CSV, or console memory links", async t => {
+  const root = path.resolve(__dirname, "../../..");
+  const html = execFileSync(process.env.PYTHON_BIN || "python", ["-c", `
+from tests.unit.mem_eval_workbench.reporting.test_daily_report import _sample_run_data
+from mem_eval_workbench.reporting.daily_report import build_daily_report, render_daily_report_html
+report = build_daily_report(_sample_run_data(), generated_at="2026-12-01T00:00:00+08:00")
+for q in report["3_question_results_and_accuracy"]["questions"]:
+    q["evidence_check"] = {"gold_items": [{"event_id": "D1:1", "timestamp": "2026-01-01", "persisted_in_store": True, "retrieved_in_top_k": True, "retrieved_rank": 1, "text": "Alice lives in Shanghai and works on long-horizon memory systems."}]}
+    q["retrieved_contexts"] = [{"rank": 1, "is_gold": True, "score": 0.99, "timestamp": "2026-01-01", "content": "Alice lives in Shanghai and works on long-horizon memory systems."}]
+raw = render_daily_report_html(report)
+meta = '<meta name="mem-eval-workbench" content="1"><meta name="mem-eval-console-task" content="0123456789abcdef0123456789abcdef">'
+print(raw.replace("</head>", meta + "</head>", 1))
+`], {cwd: root, env: {...process.env, PYTHONPATH: root}, encoding: "utf8"});
+  const browser = await chromium.launch({channel: process.env.PLAYWRIGHT_CHANNEL || "chrome"});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport: {width: 1600, height: 900}});
+  await page.setContent(html);
+  const table = page.locator("#q-detail-table");
+  const firstRow = table.locator("tbody > tr.q-row").first();
+  await firstRow.click();
+
+  for (const view of ["overview", "latency", "token", "all"]) {
+    await page.locator(`[data-view-set="${view}"]`).click();
+    const state = await table.evaluate(el => {
+      const outerThs = [...el.tHead.rows[0].cells];
+      const visThs = outerThs.filter(th => getComputedStyle(th).display !== "none");
+      const diag = [...el.tBodies[0].children].find(tr => tr.classList.contains("diag-row") && !tr.hidden);
+      const innerTables = diag ? [...diag.querySelectorAll("table")] : [];
+      const innerFirstColSpans = innerTables.flatMap(t => [...t.tBodies[0].rows].map(r => r.cells[0].colSpan));
+      const gold5thTh = innerTables[0]?.tHead?.rows[0]?.cells[4];
+      const memSlot = diag?.querySelector(".q-mem-links");
+      const onlyOv = el.querySelector("tbody > tr.q-row .only-ov");
+      return {
+        outerColCount: outerThs.length,
+        visCount: visThs.length,
+        grouped: el.classList.contains("q-fields"),
+        minVisWidth: Math.min(...visThs.map(th => th.getBoundingClientRect().width)),
+        diagColSpan: diag ? diag.firstElementChild.colSpan : -1,
+        innerFirstColSpans,
+        gold5thWidth: gold5thTh ? gold5thTh.getBoundingClientRect().width : 0,
+        memLinkVisible: Boolean(memSlot && !memSlot.hidden && memSlot.textContent.includes("查看该样本记忆")),
+        onlyOvDisplay: onlyOv ? getComputedStyle(onlyOv).display : null,
+      };
+    });
+    assert.equal(state.diagColSpan, state.visCount, `${view}: diag colspan must match visible outer columns`);
+    if (!state.grouped) {
+      assert.ok(state.minVisWidth >= 28, `${view}: outer columns collapsed (${state.minVisWidth}px)`);
+    }
+    assert.ok(state.innerFirstColSpans.every(n => n === 1), `${view}: inner table colSpan corrupted`);
+    assert.ok(state.gold5thWidth >= 200, `${view}: inner evidence text column crushed (${state.gold5thWidth}px)`);
+    assert.equal(state.memLinkVisible, true, `${view}: console memory link must hydrate on lazy expand`);
+    if (state.onlyOvDisplay !== null) {
+      assert.equal(state.onlyOvDisplay, view === "overview" ? "block" : "none", `${view}: .only-ov display mismatch`);
+    }
+  }
+
+  // Verify CSV export header count is unaffected while a detail row with nested tables is open.
+  const csvHeaderCount = await page.evaluate(() => {
+    let captured = "";
+    const origBlob = window.Blob;
+    window.Blob = function (parts, opts) { captured = String(parts[0] || ""); return new origBlob(parts, opts); };
+    const origCreate = URL.createObjectURL;
+    URL.createObjectURL = () => "blob:mock";
+    document.getElementById("q-export-csv").click();
+    window.Blob = origBlob;
+    URL.createObjectURL = origCreate;
+    return captured.replace(/^\uFEFF/, "").split(/\r?\n/)[0].split(",").length;
+  });
+  const totalOuterCols = await table.evaluate(el => el.tHead.rows[0].cells.length);
+  assert.equal(csvHeaderCount, totalOuterCols);
+
+  // Verify empty filter row uses visible column count (not total columns) in overview view.
+  await page.locator('[data-view-set="overview"]').click();
+  await page.locator("#q-search").fill("__no_such_question_xyz__");
+  const emptyCheck = await table.evaluate(el => {
+    const vis = [...el.tHead.rows[0].cells].filter(th => getComputedStyle(th).display !== "none").length;
+    const emptyRow = [...el.tBodies[0].children].find(tr => tr.classList.contains("empty-filter-row"));
+    return { vis, hidden: emptyRow.hidden, colSpan: emptyRow.firstElementChild.colSpan };
+  });
+  assert.equal(emptyCheck.hidden, false);
+  assert.equal(emptyCheck.colSpan, emptyCheck.vis);
+});

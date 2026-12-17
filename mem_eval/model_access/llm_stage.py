@@ -194,6 +194,20 @@ def resolve_stage_policy(
     return StagePolicy(stage=stage, profile=profile, call=policy)
 
 
+def _extract_protocol_issue(parsed: object) -> str:
+    if not isinstance(parsed, (dict, list)):
+        return "expected_json_object_or_array"
+    if isinstance(parsed, list):
+        if any(not isinstance(item, dict) for item in parsed):
+            return "expected_json_object_items"
+        return ""
+    for key in ("memories", "items"):
+        wrapped = parsed.get(key)
+        if isinstance(wrapped, list) and any(not isinstance(item, dict) for item in wrapped):
+            return "expected_json_object_items"
+    return ""
+
+
 def protocol_issue(stage: LLMStage, content: str) -> str:
     text = content.strip()
     if not text:
@@ -208,8 +222,8 @@ def protocol_issue(stage: LLMStage, content: str) -> str:
             return "expected_json_object"
         if stage == LLMStage.DEDUP_BATCH and not isinstance(parsed, list):
             return "expected_json_array"
-        if stage == LLMStage.EXTRACT and not isinstance(parsed, (dict, list)):
-            return "expected_json_object_or_array"
+        if stage == LLMStage.EXTRACT:
+            return _extract_protocol_issue(parsed)
     return ""
 
 

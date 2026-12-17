@@ -8,7 +8,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const grouped = width < 920 || (width < 1440 && table.dataset.view === 'all');
     if (grouped && !labelled) {
       const headings = Array.from(table.tHead.rows[0].cells, th => th.textContent.trim());
-      table.querySelectorAll('tr.q-row').forEach(row => {
+      Array.from(table.tBodies[0]?.children || []).forEach(row => {
+        if (row.tagName !== 'TR' || !row.classList.contains('q-row')) return;
         Array.from(row.cells).forEach((cell, i) => { cell.dataset.heading = headings[i]; });
       });
       labelled = true;

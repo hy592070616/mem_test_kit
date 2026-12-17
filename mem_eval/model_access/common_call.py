@@ -33,6 +33,14 @@ from mem_eval.model_access.retry_policy import (
     is_quota_exceeded,
 )
 
+
+class _ContentPolicyFlag:
+    __slots__ = ("blocked",)
+
+    def __init__(self) -> None:
+        self.blocked = False
+
+
 _AUDIT_LOCK = threading.Lock()
 _CURRENT_CONTEXT: ContextVar[ModelCallContext | None] = ContextVar(
     "model_call_context",
@@ -41,6 +49,10 @@ _CURRENT_CONTEXT: ContextVar[ModelCallContext | None] = ContextVar(
 _CONTENT_POLICY_BLOCKED: ContextVar[bool] = ContextVar(
     "model_call_content_policy_blocked",
     default=False,
+)
+_CONTENT_POLICY_FLAG: ContextVar[_ContentPolicyFlag | None] = ContextVar(
+    "model_call_content_policy_flag",
+    default=None,
 )
 _REQUEST_AUDIT_PATH: ContextVar[Path | None] = ContextVar("request_audit_path", default=None)
 _MAX_AUDIT_HANDLES = 32
@@ -268,27 +280,70 @@ def current_model_call_context() -> ModelCallContext:
 
 def reset_content_policy_block() -> None:
     _CONTENT_POLICY_BLOCKED.set(False)
+    flag = _CONTENT_POLICY_FLAG.get()
+    if flag is not None:
+        flag.blocked = False
 
 
 def mark_content_policy_blocked() -> None:
     _CONTENT_POLICY_BLOCKED.set(True)
+    flag = _CONTENT_POLICY_FLAG.get()
+    if flag is not None:
+        flag.blocked = True
 
 
 def content_policy_was_blocked() -> bool:
-    return _CONTENT_POLICY_BLOCKED.get()
+    flag = _CONTENT_POLICY_FLAG.get()
+    return bool(_CONTENT_POLICY_BLOCKED.get() or (flag is not None and flag.blocked))
+
+
+def _find_content_policy_error(exc: BaseException) -> ContentPolicyRejected | None:
+    seen: set[int] = set()
+    stack: list[BaseException] = [exc]
+    while stack:
+        cur = stack.pop()
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        if isinstance(cur, ContentPolicyRejected):
+            return cur
+        if isinstance(cur, BaseExceptionGroup):
+            stack.extend(reversed(cur.exceptions))
+        if cur.__context__ is not None:
+            stack.append(cur.__context__)
+        if cur.__cause__ is not None:
+            stack.append(cur.__cause__)
+    return None
 
 
 @contextmanager
 def model_call_boundary(context: ModelCallContext) -> Iterator[None]:
-    """Bind one business boundary and promote swallowed content-policy failures."""
-    reset_content_policy_block()
+    """Bind one business boundary and promote swallowed or wrapped content-policy failures."""
+    flag_token = _CONTENT_POLICY_FLAG.set(_ContentPolicyFlag())
+    blocked_token = _CONTENT_POLICY_BLOCKED.set(False)
     try:
-        with bind_model_call_context(context):
-            yield
+        try:
+            with bind_model_call_context(context):
+                yield
+        except ContentPolicyRejected:
+            raise
+        except Exception as exc:
+            nested = _find_content_policy_error(exc)
+            if nested is not None:
+                raise ContentPolicyRejected(
+                    str(nested),
+                    attempts=nested.attempts,
+                    status_code=nested.status_code,
+                    provider_error=ProviderErrorInfo(nested.provider_type, nested.provider_code),
+                ) from exc
+            if content_policy_was_blocked():
+                raise ContentPolicyRejected("upstream content policy blocked the sample") from exc
+            raise
         if content_policy_was_blocked():
             raise ContentPolicyRejected("upstream content policy blocked the sample")
     finally:
-        reset_content_policy_block()
+        _CONTENT_POLICY_FLAG.reset(flag_token)
+        _CONTENT_POLICY_BLOCKED.reset(blocked_token)
 
 
 def sha256_text(value: str) -> str:

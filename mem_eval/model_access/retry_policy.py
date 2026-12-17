@@ -10,9 +10,11 @@ from enum import Enum
 from typing import Any
 
 _QUOTA_MARKERS = ("budget_exceeded", "budget has been exceeded")
-_CONTENT_POLICY_MARKERS = (
-    "dashscopeexception",
+_DASHSCOPE_CONTENT_POLICY_REASONS = (
     "系统检测到输入或生成内容可能包含不安全或敏感内容",
+    "\\u7cfb\\u7edf\\u68c0\\u6d4b\\u5230\\u8f93\\u5165",
+    "inappropriate content",
+    "inappropriate-content",
 )
 
 
@@ -132,11 +134,13 @@ def is_quota_exceeded(status_code: int, body: str) -> bool:
 
 
 def is_content_policy_rejected(status_code: int, body: str) -> bool:
+    if status_code != 400:
+        return False
     lowered = body.lower()
-    escaped_chinese_marker = "\\u7cfb\\u7edf\\u68c0\\u6d4b\\u5230\\u8f93\\u5165"
-    return status_code == 400 and (
-        all(marker in lowered for marker in _CONTENT_POLICY_MARKERS)
-        or ("dashscopeexception" in lowered and escaped_chinese_marker in lowered)
+    if "data_inspection_failed" in lowered:
+        return True
+    return "dashscopeexception" in lowered and any(
+        reason in lowered for reason in _DASHSCOPE_CONTENT_POLICY_REASONS
     )
 
 

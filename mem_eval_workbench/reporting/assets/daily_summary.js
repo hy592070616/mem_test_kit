@@ -51,14 +51,17 @@
       if (state.page < 1) state.page = 1;
       var start = ps > 0 ? (state.page - 1) * ps : 0;
       var end = ps > 0 ? start + ps : total;
-      table.tBodies[0].innerHTML = matched.slice(start, end).map(r => r.html).join('');
-      var emptyRow = table.querySelector('tr.empty-filter-row');
-      if (!emptyRow && table.tBodies[0]) {
+      var tbody = table.tBodies[0];
+      if (tbody) tbody.innerHTML = matched.slice(start, end).map(r => r.html).join('');
+      var emptyRow = tbody
+        ? Array.from(tbody.children).find(function (r) { return r.classList.contains('empty-filter-row'); })
+        : null;
+      if (!emptyRow && tbody) {
         emptyRow = document.createElement('tr');
         emptyRow.className = 'empty-filter-row';
-        var colCount = table.querySelectorAll('thead th').length || 6;
+        var colCount = (table.tHead && table.tHead.rows[0] ? table.tHead.rows[0].cells.length : 0) || 6;
         emptyRow.innerHTML = '<td colspan="' + colCount + '">没有匹配的差异题目，请调整筛选条件。</td>';
-        table.tBodies[0].appendChild(emptyRow);
+        tbody.appendChild(emptyRow);
       }
       if (emptyRow) emptyRow.hidden = total > 0;
       var totalAll = records.length;
@@ -88,8 +91,8 @@
         var bulk = chip.getAttribute('data-diff-bulk');
         if (bulk) {
           var open = bulk === 'expand';
-          table.querySelectorAll('tr.diff-row').forEach(function (r) {
-            if (!r.hidden) toggleRow(r, open);
+          Array.from(table.tBodies[0] ? table.tBodies[0].children : []).forEach(function (r) {
+            if (r.classList.contains('diff-row') && !r.hidden) toggleRow(r, open);
           });
           return;
         }

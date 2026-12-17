@@ -765,3 +765,24 @@ def test_resolved_code_backfills_batch_and_live_commits(tmp_path: Path) -> None:
     live = daily_live.get_daily_run_status(tmp_path)
     assert live["sut_source"]["commit"] == am_sha
     assert live["resolved_code"]["resurface"]["short_commit"] == rs_sha[:12]
+
+
+def test_routine_plan_rejects_too_short_deadline_window(tmp_path: Path) -> None:
+    assert routine_plans.deadline_window_minutes("00:00", "00:08") == 8
+    assert routine_plans.deadline_window_minutes("00:00", "08:00") == 480
+    assert routine_plans.deadline_window_minutes("00:00", "00:00") == 1440
+    with pytest.raises(ValueError, match="仅 8 分钟"):
+        routine_plans.save_routine_plan(
+            tmp_path, "daily", {"trigger_at": "00:00", "deadline_at": "00:08"}
+        )
+    saved = routine_plans.save_routine_plan(
+        tmp_path, "daily", {"trigger_at": "00:00", "deadline_at": "08:00"}
+    )
+    assert saved["deadline_at"] == "08:00"
+    # Legacy persisted short window still loads cleanly so UI can edit and fix it.
+    plans_path = tmp_path / routine_plans.PLANS_FILENAME
+    doc = json.loads(plans_path.read_text(encoding="utf-8"))
+    doc["plans"]["daily"]["deadline_at"] = "00:08"
+    plans_path.write_text(json.dumps(doc), encoding="utf-8")
+    loaded = routine_plans.load_plans(tmp_path)
+    assert loaded["daily"]["deadline_at"] == "00:08"
