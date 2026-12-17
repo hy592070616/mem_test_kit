@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 from dataclasses import dataclass
@@ -31,7 +32,8 @@ _ARCHIVED_LAYOUT = re.compile(
     rb'<style id="daily-question-layout">.*?</style>\s*<script>.*?</script>',
     re.DOTALL,
 )
-SUBJECT_REPORT_ETAG = "config-link-v1-" + hashlib.sha256(_REPORT_LAYOUT).hexdigest()[:12]
+SUBJECT_REPORT_ETAG = "config-link-v2-" + hashlib.sha256(_REPORT_LAYOUT).hexdigest()[:12]
+_THEME_TOGGLE_MARKER = b'<button type="button" id="theme-toggle"'
 
 
 @dataclass
@@ -91,8 +93,9 @@ def inject_console_report_meta(
     task_id: str = "",
     route: str = "daily",
     config_href: str = "",
+    back_link: tuple[str, str] | None = None,
 ) -> bytes:
-    """Inject console-only <meta> tags and updated layout CSS into served HTML reports."""
+    """Inject console-only <meta> tags, updated layout CSS, and topbar back link."""
     tags = ['<meta name="mem-eval-workbench" content="1">']
     if route:
         tags.append(f'<meta name="mem-eval-console-route" content="{route}">')
@@ -107,6 +110,14 @@ def inject_console_report_meta(
         relative_href = f'href="{CONFIG_FILENAME}"'.encode()
         if relative_href in raw:
             raw = raw.replace(relative_href, f'href="{config_href}"'.encode())
+    if back_link and _THEME_TOGGLE_MARKER in raw:
+        href, label = back_link
+        if href and label:
+            back_btn = (
+                f'<a class="theme-btn" style="text-decoration:none" '
+                f'href="{html.escape(href, quote=True)}">← {html.escape(label)}</a>'
+            ).encode()
+            raw = raw.replace(_THEME_TOGGLE_MARKER, back_btn + _THEME_TOGGLE_MARKER, 1)
     inject = ("\n" + "\n".join(tags)).encode("utf-8")
     idx = raw.find(b"<head>")
     if idx != -1:

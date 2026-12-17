@@ -8,6 +8,7 @@ import { resolveLiveAnchors } from "../../../../mem_eval_workbench/frontend/js/c
 import { renderDailyLiveBar } from "../../../../mem_eval_workbench/frontend/js/pages/daily-live.js";
 import { renderResolvedCodeHtml } from "../../../../mem_eval_workbench/frontend/js/pages/suite-detail.js";
 import { renderSuiteRows } from "../../../../mem_eval_workbench/frontend/js/pages/tasks-list-render.js";
+import { reportLink } from "../../../../mem_eval_workbench/frontend/js/core/dom.js";
 
 const plansResp = {
   kit_source: { repo_url: "https://github.com/example/kit.git", commit: "a".repeat(40) },
@@ -190,4 +191,27 @@ test("routine panel surfaces skipped_busy and error from last scheduled trigger"
   const html = renderRoutinePanel({ plansResp: skippedResp, liveStatus: { active: false } });
   assert.match(html, /上次定时触发（2026\/12\/17 00:00）因已有批次正在运行而被跳过/);
   assert.match(html, /上次定时触发（2026\/12\/12 00:00）启动失败/);
+});
+
+test("report and summary links open in the same tab so browser back returns to workbench", () => {
+  const link = reportLink("0123456789abcdef0123456789abcdef");
+  assert.match(link, /href="\/reports\/0123456789abcdef0123456789abcdef\/daily_eval_report\.html"/);
+  assert.doesNotMatch(link, /target="_blank"/);
+
+  const rowHtml = renderSuiteRows(
+    {
+      batch_id: "2026-12-12_10-09-53",
+      status: "succeeded",
+      active: false,
+      has_summary: true,
+      summary_url: "/daily-reports/2026-12-12_10-09-53/daily-summary.html",
+      completed_targets: 1,
+      total_targets: 1,
+      report_count: 1,
+      targets: [],
+    },
+    [],
+  );
+  assert.match(rowHtml, /href="\/daily-reports\/2026-12-12_10-09-53\/daily-summary\.html">汇总对比<\/a>/);
+  assert.doesNotMatch(rowHtml, /daily-summary\.html"[^>]*target="_blank"/);
 });

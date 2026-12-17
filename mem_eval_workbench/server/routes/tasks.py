@@ -418,6 +418,7 @@ def get_task_report_file(request: Request, task_id: str, ext: str = "html") -> R
             task_id=task_id,
             route="task",
             config_href=f"/reports/{task_id}/{CONFIG_FILENAME}",
+            back_link=(f"/#/task/{task_id}", "返回任务详情"),
         )
     return etag_response(request, data, REPORT_EXT_MIME[ext], etag=etag)
 
@@ -441,8 +442,12 @@ def get_task_comparison_html(request: Request, base_id: str, head_id: str) -> Re
         if not task["has_report"]:
             raise FileNotFoundError("任务尚未生成报告")
         selected.append((tid, task["config"]["name"], folder / "run"))
-    html = render_daily_summary_html(build_task_comparison(selected))
-    return Response(content=html.encode("utf-8"), media_type=REPORT_EXT_MIME["html"])
+    html = inject_console_report_meta(
+        render_daily_summary_html(build_task_comparison(selected)).encode("utf-8"),
+        route="comparison",
+        back_link=("/#/tasks", "返回任务管理"),
+    )
+    return Response(content=html, media_type=REPORT_EXT_MIME["html"])
 
 
 @router.get("/diffs/{base_id}/{head_id}")
