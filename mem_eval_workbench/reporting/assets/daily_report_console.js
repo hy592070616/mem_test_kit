@@ -54,12 +54,11 @@
     var directMatch = /^\/reports\/([0-9a-f]{32})(?:\/|$)/.exec(location.pathname);
     var resolvedTaskId = consoleTaskId || (directMatch ? directMatch[1] : '');
     if (resolvedTaskId) {
-      var slots = table.querySelectorAll('.q-mem-links[data-hid]');
-      var histSeenQids = {};
-      var histCounts = {};
-      slots.forEach(function (s) {
-        var h = s.getAttribute('data-hid') || '';
-        var q = s.getAttribute('data-qid') || '';
+      var histSeenQids = Object.create(null);
+      var histCounts = Object.create(null);
+      function recordSlotCount(slot) {
+        var h = slot.getAttribute('data-hid') || '';
+        var q = slot.getAttribute('data-qid') || '';
         if (!h) return;
         if (!histSeenQids[h]) histSeenQids[h] = {};
         var qk = q || '_slot_' + Object.keys(histSeenQids[h]).length;
@@ -67,29 +66,41 @@
           histSeenQids[h][qk] = true;
           histCounts[h] = (histCounts[h] || 0) + 1;
         }
-      });
-      slots.forEach(function (slot) {
-        var hid = slot.getAttribute('data-hid') || '';
-        var qid = slot.getAttribute('data-qid') || '';
-        if (!hid) return;
-        var a = document.createElement('a');
-        a.className = 'chip';
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.href = '/#/storage?task=' + encodeURIComponent(resolvedTaskId) + '&history=' + encodeURIComponent(hid) + (qid ? '&query=' + encodeURIComponent(qid) : '');
-        a.textContent = '查看该样本记忆 ↗';
-        a.style.textDecoration = 'none';
-        var note = document.createElement('span');
-        note.style.marginLeft = '8px';
-        note.style.fontSize = '0.78rem';
-        note.style.color = 'var(--muted, #71717a)';
-        var cnt = histCounts[hid] || 1;
-        note.textContent = cnt > 1 ? '对话样本 ' + hid + '（共 ' + cnt + ' 题共用同一记忆库）' : '对话样本 ' + hid + '（独立记忆库 · 1 对 1）';
-        slot.innerHTML = '';
-        slot.style.margin = '6px 0';
-        slot.appendChild(a);
-        slot.appendChild(note);
-        slot.hidden = false;
+      }
+      function hydrateMemLinks(root) {
+        if (!root) return;
+        var slots = root.querySelectorAll('.q-mem-links[data-hid]');
+        slots.forEach(recordSlotCount);
+        slots.forEach(function (slot) {
+          if (slot.dataset.memLinksReady === '1') return;
+          var hid = slot.getAttribute('data-hid') || '';
+          var qid = slot.getAttribute('data-qid') || '';
+          if (!hid) return;
+          var sharedAttr = parseInt(slot.getAttribute('data-shared-by') || '', 10);
+          var cnt = sharedAttr > 0 ? sharedAttr : (histCounts[hid] || 1);
+          var a = document.createElement('a');
+          a.className = 'chip';
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.href = '/#/storage?task=' + encodeURIComponent(resolvedTaskId) + '&history=' + encodeURIComponent(hid) + (qid ? '&query=' + encodeURIComponent(qid) : '');
+          a.textContent = '查看该样本记忆 ↗';
+          a.style.textDecoration = 'none';
+          var note = document.createElement('span');
+          note.style.marginLeft = '8px';
+          note.style.fontSize = '0.78rem';
+          note.style.color = 'var(--muted, #71717a)';
+          note.textContent = cnt > 1 ? '对话样本 ' + hid + '（共 ' + cnt + ' 题共用同一记忆库）' : '对话样本 ' + hid + '（独立记忆库 · 1 对 1）';
+          slot.innerHTML = '';
+          slot.style.margin = '6px 0';
+          slot.appendChild(a);
+          slot.appendChild(note);
+          slot.dataset.memLinksReady = '1';
+          slot.hidden = false;
+        });
+      }
+      hydrateMemLinks(table);
+      table.addEventListener('questiondetailopened', function (ev) {
+        hydrateMemLinks(ev && ev.detail && ev.detail.detail ? ev.detail.detail : table);
       });
     }
   }

@@ -16,6 +16,17 @@ function nextTrigger(plan) {
   return `<time datetime="${escapeHTML(plan.next_trigger_at)}">${clock.format(new Date(plan.next_trigger_at))}</time>`;
 }
 
+function lastTriggerNotice(plan) {
+  if (!plan.last_triggered_at) return "";
+  if (plan.last_status !== "skipped_busy" && plan.last_status !== "error") return "";
+  const parsed = new Date(plan.last_triggered_at);
+  const when = Number.isNaN(parsed.getTime()) ? String(plan.last_triggered_at) : clock.format(parsed);
+  const msg = plan.last_status === "skipped_busy"
+    ? `上次定时触发（${when}）因已有批次正在运行而被跳过`
+    : `上次定时触发（${when}）启动失败`;
+  return `<p class="schedule-warn">${escapeHTML(msg)}</p>`;
+}
+
 function planRow(plan, liveStatus) {
   const id = escapeHTML(plan.id);
   const description = [plan.weekday_label, plan.trigger_at].filter(Boolean).join(" ");
@@ -36,6 +47,7 @@ function planRow(plan, liveStatus) {
         <button type="button" class="btn-sm primary" data-routine-run="${id}" data-empty="${!count}" data-no-kit="${!hasKit}" ${hasKit && liveStatus?.active === false && count ? "" : "disabled"}>立即运行</button>
       </div>
     </div>
+    ${lastTriggerNotice(plan)}
     <div id="routine-slot-${id}" class="routine-slot" hidden></div>
   </article>`;
 }

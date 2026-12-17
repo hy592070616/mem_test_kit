@@ -1,7 +1,8 @@
 (function () {
   var tbl = document.getElementById('diff-table');
   if (!tbl) return;
-  var tbody = tbl.querySelector('tbody');
+  var tbody = tbl.tBodies[0];
+  if (!tbody) return;
   var pager = document.getElementById('diff-pager');
   var pInfo = document.getElementById('diff-pager-info');
   var pSel = document.getElementById('diff-page-size');
@@ -34,11 +35,14 @@
     var start = pageSize > 0 ? (page - 1) * pageSize : 0;
     var end = pageSize > 0 ? start + pageSize : total;
     tbody.innerHTML = matched.slice(start, end).map(r => r.html).join('');
-    var emptyRow = tbody.querySelector('tr.empty-filter-row');
+    var emptyRow = Array.from(tbody.children).find(function (r) {
+      return r.tagName === 'TR' && r.classList.contains('empty-filter-row');
+    });
     if (!emptyRow) {
       emptyRow = document.createElement('tr');
       emptyRow.className = 'empty-filter-row';
-      emptyRow.innerHTML = '<td colspan="7"></td>';
+      var colCount = (tbl.tHead && tbl.tHead.rows[0] ? tbl.tHead.rows[0].cells.length : 0) || 7;
+      emptyRow.innerHTML = '<td colspan="' + colCount + '"></td>';
       tbody.appendChild(emptyRow);
     }
     if (total === 0) {
@@ -82,6 +86,7 @@
   }
 
   tbl.addEventListener('click', function (e) {
+    if (e.target.closest('tr.detail-row, tr.diag-row')) return;
     var r = e.target.closest('tr.q-row');
     if (!r) return;
     var d = document.getElementById(r.getAttribute('data-target'));

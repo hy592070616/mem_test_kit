@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderRoutinePanel } from "../../../../mem_eval_workbench/frontend/js/pages/tasks-routines.js";
 import { launchModes, runStatusHtml, planBadges } from "../../../../mem_eval_workbench/frontend/js/components/routine-plans.js";
-import { editorHtml } from "../../../../mem_eval_workbench/frontend/js/components/routine-editor.js";
+import { editorHtml, describeDeadlineWindow } from "../../../../mem_eval_workbench/frontend/js/components/routine-editor.js";
 import { isValidTaskBundle } from "../../../../mem_eval_workbench/frontend/js/components/page-data.js";
 import { resolveLiveAnchors } from "../../../../mem_eval_workbench/frontend/js/core/format.js";
 import { renderDailyLiveBar } from "../../../../mem_eval_workbench/frontend/js/pages/daily-live.js";
@@ -157,4 +157,37 @@ test("live clock anchors stay pinned to immutable started_at and deadline_iso ac
   });
   assert.match(liveHtml, new RegExp(`data-live-since="${Date.parse(startedAt)}"`));
   assert.match(liveHtml, new RegExp(`data-live-until="${Date.parse(deadlineIso)}"`));
+});
+
+test("deadline window helper flags swapped short windows like 00:00 -> 00:08", () => {
+  const shortWin = describeDeadlineWindow("00:00", "00:08");
+  assert.equal(shortWin.tooShort, true);
+  assert.equal(shortWin.minutes, 8);
+  assert.match(shortWin.text, /仅 8 分钟/);
+
+  const normal = describeDeadlineWindow("00:00", "08:00");
+  assert.equal(normal.tooShort, false);
+  assert.equal(normal.minutes, 480);
+  assert.match(normal.text, /8 小时/);
+
+  const overnight = describeDeadlineWindow("23:00", "07:00");
+  assert.equal(overnight.tooShort, false);
+  assert.equal(overnight.minutes, 480);
+  assert.match(overnight.text, /次日截止/);
+
+  assert.equal(describeDeadlineWindow("00:00", "").tooShort, false);
+});
+
+test("routine panel surfaces skipped_busy and error from last scheduled trigger", () => {
+  const skippedResp = {
+    ...plansResp,
+    plans: plansResp.plans.map(p => (
+      p.id === "daily"
+        ? { ...p, last_status: "skipped_busy", last_triggered_at: "2026-12-17T00:00:12+08:00" }
+        : { ...p, last_status: "error", last_triggered_at: "2026-12-12T00:00:19+08:00" }
+    )),
+  };
+  const html = renderRoutinePanel({ plansResp: skippedResp, liveStatus: { active: false } });
+  assert.match(html, /上次定时触发（2026\/12\/17 00:00）因已有批次正在运行而被跳过/);
+  assert.match(html, /上次定时触发（2026\/12\/12 00:00）启动失败/);
 });

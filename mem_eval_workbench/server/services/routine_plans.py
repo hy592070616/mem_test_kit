@@ -37,6 +37,7 @@ PLANS_FILENAME = ".routine-plans.json"
 PLANS_LOCK = ".routine-plans.lock"
 LEGACY_SCHEDULE_FILENAME = ".daily-schedule.json"
 TIME_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+MIN_DEADLINE_WINDOW_MINUTES = 30
 _HISTORY_KEYS = ("last_triggered_at", "last_status", "last_batch_id", "last_triggered_date")
 
 
@@ -303,6 +304,25 @@ def _validate_plan_payload(
     }
 
 
+def deadline_window_minutes(trigger_at: str, deadline_at: str) -> int:
+    """Return wall-clock window minutes from ``trigger_at`` to ``deadline_at`` (1..1440)."""
+    th, tm = (int(part) for part in trigger_at.split(":"))
+    dh, dm = (int(part) for part in deadline_at.split(":"))
+    diff = (dh * 60 + dm - (th * 60 + tm)) % (24 * 60)
+    return diff or 24 * 60
+
+
+def _validate_deadline_window(trigger_at: str, deadline_at: str) -> None:
+    if not deadline_at:
+        return
+    window = deadline_window_minutes(trigger_at, deadline_at)
+    if window < MIN_DEADLINE_WINDOW_MINUTES:
+        raise ValueError(
+            f"截止时间（{deadline_at}）距触发时间（{trigger_at}）仅 {window} 分钟，"
+            f"至少需要 {MIN_DEADLINE_WINDOW_MINUTES} 分钟；请确认是否填反（如 08:00）"
+        )
+
+
 def save_routine_plan(
     reports_root: Path,
     plan_id: str,
@@ -321,6 +341,7 @@ def save_routine_plan(
             **saved[plan_id],
         }
         validated = _validate_plan_payload(spec, {**current, **payload}, valid_ids)
+        _validate_deadline_window(validated["trigger_at"], validated["deadline_at"])
         saved[plan_id] = {**current, **validated}
         _write_plans(root, saved)
     return plan_view(plan_id, _merge(saved, available_targets)[plan_id])
@@ -475,12 +496,14 @@ class RoutineScheduler:
 
 __all__ = [
     "LEGACY_SCHEDULE_FILENAME",
+    "MIN_DEADLINE_WINDOW_MINUTES",
     "PLANS_FILENAME",
     "PLAN_SPECS",
     "PlanSpec",
     "RoutineScheduler",
     "check_and_run_due_plans",
     "compute_next_trigger",
+    "deadline_window_minutes",
     "list_routine_plans",
     "load_plans",
     "manual_run_payload",

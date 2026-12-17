@@ -323,9 +323,15 @@ def render_question_detail_body_html(
         if is_failed
         else ""
     )
+    shared_raw = (
+        dur_row.get("history_shared_by")
+        if isinstance(dur_row, Mapping) and dur_row.get("history_shared_by") is not None
+        else (tok_row.get("history_shared_by") if isinstance(tok_row, Mapping) else None)
+    )
+    shared_attr = f' data-shared-by="{escape(str(shared_raw))}"' if shared_raw else ""
     mem_slot = (
         f'<div class="q-mem-links" data-qid="{escape(str(q.get("query_id") or ""))}" '
-        f'data-hid="{escape(str(q.get("history_id") or ""))}" hidden></div>'
+        f'data-hid="{escape(str(q.get("history_id") or ""))}"{shared_attr} hidden></div>'
         if q.get("history_id")
         else ""
     )
