@@ -10,6 +10,7 @@
 4. [评测系统演进](evaluation-system-architecture-evolution.md)：多数据集 canonical 架构、Source Adapter、query-first selection、Task Protocol 与报告边界。
 5. [最终目标架构](longmemeval-final-architecture.md)：身份、Model Access、Gateway、缓存、RunStore、SUT、发布和恢复的运行级不变量。
 6. [性能评测剖面](perf-profile.md)：`mem-eval-perf-sut-v1` 协议、并发梯度、拐点/安全阀、隔离、perf-stub 网关、`mem-perf` 与只读 API。
+7. [性能对比评测与部署指南](perf-comparison.md)：支持项目与边界、网关/SUT 环境部署、快速执行、对比判定口径与扩展协议。
 
 ## 当前系统摘要
 

@@ -1,6 +1,6 @@
 # 性能评测剖面（Perf Profile）
 
-性能评测剖面与质量评测并列，复用 RunStore、ArtifactStore、身份指纹、SUT 描述、工作台、报告与定时基础设施，但不改变质量评测的既有语义。它回答的是“固定语料、固定写入与检索原语下，系统在不同并发档位的吞吐、延迟、拐点和安全阀位置”，不替代质量评测，也不用单次 QPS 替代质量结论。
+性能评测剖面与质量评测并列，复用 RunStore、ArtifactStore、身份指纹、SUT 描述、工作台、报告与定时基础设施，但不改变质量评测的既有语义。它回答的是“固定语料、固定写入与检索原语下，系统在不同并发档位的吞吐、延迟、拐点和安全阀位置”，不替代质量评测，也不用单次 QPS 替代质量结论。支持的待评测项目、环境部署、快速执行与对比判定细则见 [性能对比评测与部署指南](perf-comparison.md)。
 
 ## 范围与边界
 
@@ -12,7 +12,7 @@
 - 执行器、写入/检索梯度、可见性探针、安全阀、隔离编排、报告、跨系统对照与只读工作台 API。
 - 独立 `mem-perf` CLI；不修改 `mem-eval` / `mem-daily`。
 
-本轮不做：6 个外部系统的独立适配服务、前端 perf 页面、定时 perf 计划。正式 60 秒/7 档单轮容量测量以手工计划执行（selftest/jiuwen 已在目标机验证），未接入周期任务。
+本轮不做：外部系统的独立 perf 适配服务、前端 perf 页面、定时 perf 计划。当前内置参考适配器只有 `selftest` 与 `jiuwen`；正式 60 秒/7 档单轮容量测量以手工计划执行，未接入周期任务。
 
 ## 模块地图
 
@@ -33,7 +33,7 @@
 
 ## SUT 协议 `mem-eval-perf-sut-v1`
 
-SUT 是独立 HTTP 服务，围绕三个逻辑 store 名称工作：`corpus`（顺序语料与检索梯度）、`add`（写入梯度）、`warmup`（温吞与可见性探针）。协议端点：
+SUT 是独立 HTTP 服务，围绕三个逻辑 store 名称工作：`corpus`（顺序语料与检索梯度）、`add`（写入梯度）、`warmup`（预热与可见性探针）。协议端点：
 
 - `GET /healthz`：存活检查。
 - `POST /v1/identity`：返回协议名与可比性声明（`describe()`）。
@@ -52,7 +52,7 @@ SUT 是独立 HTTP 服务，围绕三个逻辑 store 名称工作：`corpus`（�
 
 ## 负载协议与指标口径
 
-默认 `PerfLoadProfile`：并发档 `(1, 4, 8, 16, 32, 64, 128)`，检索每档 60 秒，写入每档 `level × 10` 次，单请求 SLA 60 秒，join grace 10 秒，RSS 上限 12288 MB，连续两档失败率安全阀 0.5，预热 2 个 turn，top-k 10，rounds 默认 1。冒烟/进度测量可缩短参数但运行时自动告警，且不得与正式阶梯数据直接对比。
+默认 `PerfLoadProfile`：并发档 `(1, 4, 8, 16, 32, 64, 128)`，检索每档 60 秒，写入每档 `level × 10` 次，单请求 SLA 60 秒，join grace 10 秒，runner 进程 RSS 上限 12288 MB，连续两档失败率安全阀 0.5，预热 2 个 turn，top-k 10，rounds 默认 1。冒烟/进度测量可缩短参数但运行时自动告警，且不得与正式阶梯数据直接对比。
 
 执行顺序（每轮）：
 
@@ -60,16 +60,16 @@ SUT 是独立 HTTP 服务，围绕三个逻辑 store 名称工作：`corpus`（�
 2. 向 `corpus` 灌入顺序语料（写入原语），随后顺序执行全部 QA 检索（单线程基线）。
 3. 可见性探针：写入一个 turn 后轮询检索，记录可见耗时与内容匹配；用于发现异步索引场景下“写完立刻查不到”的假失败。
 4. warmup 后，按档交错执行检索梯度与写入梯度：同一档内先检索（固定时长、闭环并发），再在独立 `add` store 上执行 `level × add_multiplier` 次写入；每个档位开始前清空 `add` store。检索固定时长，不把慢请求折算成少请求；时间用单调时钟，逐请求记录原始样本。
-5. 每档记录 RSS、失败率、stragglers、invalid 标记；连续两档失败率超过阀门，或 RSS 超限，或出现 stragglers，则记录 `ladder_stop` 并停止更高档位。
+5. 每档记录 runner 进程 RSS、失败率、stragglers、invalid 标记；连续两档失败率超过阀门，或 RSS 超限，或出现 stragglers，则记录 `ladder_stop` 并停止更高档位。
 6. 收尾清理三个 store，写入 summary、summary.csv、环境快照与 raw 逐请求 JSONL。
 
 关键口径：
 
 - 延迟分布：`n`、`mean`、`min`、`p50`、`p90`、`p95`、`p99`、`p999`（仅当 `n >= 1000` 时可靠）、`max`、`stdev`。p95 等靠小样本的极端值不单独作为容量结论。
 - 检索 `empty_rate`：命中为空的比例；`empty_rate > 0` 时整档作废（invalid），不参与拐点。stragglers 同样使档位作废。
-- 写入双峰：`bimodal=true` 时主口径用 mean，禁止只引用 p50。
-- 拐点三值（只使用有效档）：饱和点（相邻档吞吐增益 < 5%）、峰值档（有效档吞吐最大）、断崖点（峰值后失败或吞吐 < 峰值的 80%）。断崖后不再外推。
-- 单轮测量允许执行，但 summary/report 必须出现“单轮 / <10% 不构成结论”告警；默认参数和默认 levels 之外的配置也必须告警。
+- 写入双峰：仅基于单线程顺序写入样本计算；`n >= 20` 且 `p90 > 2.5 × p50` 时 `bimodal=true`，此时报告建议主口径用 mean，禁止只引用 p50。
+- 拐点三值（只使用有效档）：饱和点（相邻有效档吞吐增益 < 5%，包含下降）、峰值档（有效档吞吐最大）、断崖点（峰值后失败或吞吐 < 峰值的 80%）。断崖后不再外推。
+- 单轮测量允许执行，但 `rounds < 2` 或实际完成轮次 `< 2` 时，summary/report 必须出现“单轮 / <10% 不构成结论”告警；非默认 `levels`、非默认 `search_duration_s`/`add_multiplier` 也会告警。其他负载字段非默认会改变 measurement fingerprint，阻断直接对比。
 
 ## 持久化布局
 
@@ -94,8 +94,8 @@ Schema 版本从 1 升到 2，只新增 `perf_*` 表与索引，不迁移/不改
 - `perf run` 持有文件锁（默认 `<perf-root>/perf.lock`），同一 perf root 不允许并行运行。
 - 可选 `isolation.yml`：`enabled`、`lock_path`、`allowed_container_patterns`、`stop_commands`。开启后先执行 stop 命令，再抓 `docker ps` 快照；不允许的容器名会阻止运行并写入环境证据。所有配置项未知即报错，stop 命令只接受 argv 数组。
 - 环境快照记录平台、CPU/内存、磁盘、容器、网关 `/health` 与 `/stats` 起止。网关健康要求 `ok=true` 且 model/dim/digest/workers/batch_max/batch_window_s/max_length/backlog 与 plan 完全一致；缓存与重试必须声明禁用。
-- `perf-stub` 网关（`mem-perf gateway serve`）用本地 BGE-M3 提供 embedding，chat 返回固定 stub；不包含缓存、重试或隐藏排队。可用 `mem-perf gateway probe` 测共享 embedding 网关自身天花板。网关进程只需其运行环境中的 FlagEmbedding/torch，不依赖工作台 FastAPI/Pydantic 依赖。
-- 若 SUT 通过共享网关做 embedding，plan 的 `PerfGatewayProfile` 必须与网关完全匹配，且 comparability 的 `embedding_via_gateway` 必须为 true；此时 verify 会检查网关 embedding 调用增量。进程内本地 embedding 的参考适配器使用 `embedding_via_gateway=false`。
+- `perf-stub` 网关（`mem-perf gateway serve`）用本地 BGE-M3 提供 embedding，chat 返回固定 stub；不包含缓存、重试或隐藏排队。可用 `mem-perf gateway probe` 测共享 embedding 网关自身天花板。网关进程除运行环境中的 FlagEmbedding/torch 外，还需要本仓库的基础依赖（如 `PyYAML`、`httpx`）；它不依赖工作台 FastAPI/Pydantic 服务。
+- 若 SUT 通过共享网关做 embedding，plan 的 `PerfGatewayProfile` 必须与网关完全匹配，且 comparability 应声明 `embedding_via_gateway=true`；此时 verify 会检查网关 embedding 调用增量必须大于 0。进程内本地 embedding 的参考适配器（含当前 jiuwen 参考部署）使用 `embedding_via_gateway=false`，verify 不检查 embedding 调用增量。
 
 ## CLI
 
@@ -148,6 +148,9 @@ mem-perf gateway probe --url http://127.0.0.1:8100 --levels 1,4,8 --seconds 5 \
 ## 已确认限制
 
 - `mem-perf` 仅新增独立入口；`mem-eval` / `mem-daily` 行为不变。
-- 目标机已完成 selftest/jiuwen 的 60 秒/7 档单轮容量测量（jiuwen 收尾清理配置 `sut.timeout_s=900`）；结果只代表该部署当次快照，周期复测仍需另行执行。
+- 已在部署环境完成 selftest/jiuwen 的 60 秒/7 档单轮容量测量（jiuwen 收尾清理配置 `sut.timeout_s=900`）；结果只代表该部署当次快照，周期复测仍需另行执行。
 - 共享网关天花板测试独立于 SUT 梯度；接近网关上限的系统不能解读为自身容量上限。
 - 依赖 agent-memory SDK 的 `jiuwen` 参考适配器不保证在其他版本 SDK 上无需调整；其配置形态以两层内核配置为准。
+- 内置 perf 参考适配器只有 selftest 与 jiuwen；其他项目需按 `mem-eval-perf-sut-v1` 自行部署或新增适配器。
+- RSS 安全阀记录的是 runner 进程 RSS，不覆盖独立 SUT 服务进程；SUT 进程内存需由部署侧监控。
+- `compare --ceiling` 只读取并展示 ceiling 的峰值字段，不校验其与 run 的网关 profile/档位/时长完全一致；使用前需人工确认。

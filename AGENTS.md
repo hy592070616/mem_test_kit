@@ -9,7 +9,8 @@
 3. [评测系统演进与当前多数据集架构](docs/architecture/evaluation-system-architecture-evolution.md)。
 4. [最终目标架构](docs/architecture/longmemeval-final-architecture.md)。
 5. [性能评测剖面](docs/architecture/perf-profile.md)。
-6. 修改目录下的最近一级 `AGENTS.md`。
+6. [性能对比评测与部署指南](docs/architecture/perf-comparison.md)。
+7. 修改目录下的最近一级 `AGENTS.md`。
 
 文档冲突时：运行/评测语义以最终目标架构为准，工程目录与代码规范以整改方案和编码规范为准。`.assistant-artifacts/` 是未跟踪临时材料，不可作为开发依据。
 

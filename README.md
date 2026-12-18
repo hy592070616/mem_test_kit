@@ -50,7 +50,7 @@ uv sync --frozen --python 3.11
 - `mem-perf --help`：性能评测剖面（`run`、`verify`、`report`、`compare`、`gateway`、`sut`）
 - `mem-workbench --help`：启动 FastAPI + Uvicorn 工作台（`serve`）或执行单个任务 worker（`worker`）
 
-性能评测剖面与质量评测并列，复用 RunStore / ArtifactStore / 工作台 / 报告基础设施，提供固定语料与并发梯度的吞吐、延迟、拐点与安全阀测量。协议、指标口径、隔离与对照纪律见 [性能评测剖面](docs/architecture/perf-profile.md)；配置模板在 `configs/perf/`。
+性能评测剖面与质量评测并列，复用 RunStore / ArtifactStore / 工作台 / 报告基础设施，提供固定语料与并发梯度的吞吐、延迟、拐点与安全阀测量。协议、指标口径、隔离与对照纪律见 [性能评测剖面](docs/architecture/perf-profile.md)；支持项目、环境部署、快速执行与对比判定见 [性能对比评测与部署指南](docs/architecture/perf-comparison.md)；配置模板在 `configs/perf/`。
 
 使用 `mem-daily run --help` 或 `mem-workbench serve --help` 查看分组参数。交互式终端会突出显示命令和错误，设置 `NO_COLOR=1` 可关闭颜色。`mem-daily run`、`diff`、`summary` 和 `trend` 将 HTML 报告路径提示写到交互式标准错误流。重定向标准错误流后不输出这些提示，JSON 标准输出可直接用于脚本。
 
