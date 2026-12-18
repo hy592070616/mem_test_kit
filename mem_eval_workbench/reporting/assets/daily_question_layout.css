@@ -4,6 +4,10 @@
     white-space:normal;overflow-wrap:anywhere;padding-inline:clamp(4px,.5vw,8px)
   }
   :is(#s4,#s5) .wide-table .col-sticky {width:20%;position:static}
+  :is(#s4,#s5) .wide-table .col-sticky code {
+    display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap;vertical-align:middle
+  }
   :is(#s4,#s5) .hotspot-qid {max-width:100%;overflow-wrap:anywhere;text-align:left}
   #s5 table:not(.wide-table) th:first-child {width:18%}
   .q-toolbar .toolbar-actions {flex-wrap:wrap}
@@ -15,33 +19,43 @@
   }
   #q-detail-table > thead > tr > th.col-sticky,
   #q-detail-table > tbody > tr.q-row > td.col-sticky {box-shadow:1px 0 0 var(--line)}
+  #q-detail-table:not(.q-fields) > tbody > tr.q-row > td.col-sticky code {
+    display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap;vertical-align:middle
+  }
+  #q-detail-table:not(.q-fields) > tbody > tr.q-row .cell-clip {
+    display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+  }
   #q-detail-table > thead > tr > .col-sticky-idx,
   #q-detail-table > tbody > tr.q-row > .col-sticky-idx {width:3.4%;max-width:none;white-space:nowrap}
-  #q-detail-table > thead > tr > th.col-sticky {width:13%}
+  #q-detail-table > thead > tr > th.col-sticky {width:14%}
   #q-detail-table > thead > tr > th:nth-child(3) {width:7.8%}
   #q-detail-table > thead > tr > th:nth-child(5) {width:3.6%;white-space:nowrap}
   #q-detail-table > thead > tr > th:nth-child(8) {width:7.2%}
   #q-detail-table > thead > tr > th:nth-child(27) {width:9.8%}
   #q-detail-table[data-view="overview"] > thead > tr > .col-sticky-idx {width:2.8%}
-  #q-detail-table[data-view="overview"] > thead > tr > th.col-sticky {width:13.4%}
-  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(3) {width:7.1%}
-  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(4) {width:7.0%}
+  #q-detail-table[data-view="overview"] > thead > tr > th.col-sticky {width:15.2%}
+  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(3) {width:7.6%}
+  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(4) {width:7.8%}
   #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(5) {width:3.0%}
   #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(6) {width:3.7%}
-  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(7) {width:3.9%}
+  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(7) {width:4.0%}
   #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(8) {width:6.6%}
-  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(9) {width:8.8%}
-  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(13) {width:4.2%}
+  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(9) {width:6.2%}
+  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(13) {width:4.0%}
   #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(22) {width:6.2%}
-  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(23) {width:6.6%}
+  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(23) {width:8.2%}
   #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(25) {width:2.8%}
-  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(26) {width:5.2%}
-  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(27) {width:9.8%}
-  #q-detail-table[data-view="overview"] > thead > tr > th.col-err {width:8.9%}
+  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(26) {width:5.4%}
+  #q-detail-table[data-view="overview"] > thead > tr > th:nth-child(27) {width:9.6%}
+  #q-detail-table[data-view="overview"] > thead > tr > th.col-err {width:6.9%}
   #q-detail-table[data-view="overview"] > tbody > tr.q-row > td:nth-child(5),
   #q-detail-table[data-view="overview"] > tbody > tr.q-row > td:nth-child(6),
   #q-detail-table[data-view="overview"] > tbody > tr.q-row > td:nth-child(7),
-  #q-detail-table[data-view="overview"] > tbody > tr.q-row > td:nth-child(25) {white-space:nowrap}
+  #q-detail-table[data-view="overview"] > tbody > tr.q-row > td:nth-child(9),
+  #q-detail-table[data-view="overview"] > tbody > tr.q-row > td:nth-child(13),
+  #q-detail-table[data-view="overview"] > tbody > tr.q-row > td:nth-child(25),
+  #q-detail-table[data-view="overview"] > tbody > tr.q-row > td:nth-child(26) {white-space:nowrap}
   #q-detail-table[data-view="all"] > thead > tr > th {width:auto}
   #q-detail-table[data-view="all"] > thead > tr > .col-sticky-idx {width:3.4rem}
   #q-detail-table[data-view="all"] > thead > tr > th.col-sticky {width:8%}
@@ -51,12 +65,12 @@
   #q-detail-table > tbody > tr.q-row button.diag-toggle {justify-content:center;gap:3px}
   #q-detail-table > tbody > tr.q-row button.diag-toggle .caret {flex-shrink:0}
   #q-detail-table > tbody > tr.q-row .err-clip {
-    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+    display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;
     overflow:hidden;max-width:100%;white-space:normal;overflow-wrap:anywhere;
-    font-size:12px;line-height:1.35
+    font-size:12px;line-height:1.4
   }
   #q-detail-table > tbody > tr.q-row > td.col-err .err-clip[title]:not([title=""]) {color:var(--fail-ink)}
-  #q-detail-table[data-view="overview"] > tbody > tr.q-row .only-ov {display:block;font-size:11px;line-height:1.25;margin-top:1px}
+  #q-detail-table[data-view="overview"] > tbody > tr.q-row .only-ov {display:inline;font-size:11px}
   #q-detail-table:not([data-view="overview"]) > tbody > tr.q-row .only-ov {display:none}
   #q-detail-table .diag-body {position:static;max-width:none;overflow-wrap:anywhere}
   #q-detail-table .q-perf-strip span {max-width:100%;white-space:normal;flex-wrap:wrap}
