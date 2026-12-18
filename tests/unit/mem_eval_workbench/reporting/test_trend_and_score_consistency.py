@@ -24,6 +24,7 @@ from mem_eval_workbench.reporting.migrations import (
 )
 from mem_eval_workbench.reporting.summary_builder import build_daily_summary
 from mem_eval_workbench.reporting.trend_builder import build_daily_trend, build_period_trend
+from mem_eval_workbench.reporting.trend_html import render_daily_trend_html
 from mem_eval_workbench.server.services.daily_index import (
     daily_reports_catalog,
     match_daily_baseline,
@@ -368,3 +369,44 @@ def test_case_failure_run_consistent_across_trend_summary_diff_workbench_and_fei
 
     assert extract_report_fields(base_doc, {}, "agent_memory__baseline_top50")["score"] == 57.34
     assert task_report_summary(task_dir) == (57.34, 422, 416)
+
+
+def test_trend_html_defaults_to_most_recent_non_smoke_selection_key() -> None:
+    trend = {
+        "period": "daily",
+        "generated_at": "2026-12-18T17:00:00+08:00",
+        "date_count": 3,
+        "report_count": 3,
+        "primary_rows": [
+            {
+                "run_date": "2026-12-14",
+                "selection_key": "daily-v1-422",
+                "subject_id": "agent_memory",
+                "config_group": "baseline_top50",
+                "overall_mean_score_percent": 59.97,
+            },
+            {
+                "run_date": "2026-12-18",
+                "selection_key": "selection-8c9a1d0613ac9578e72c",
+                "subject_id": "agent_memory",
+                "config_group": "baseline_top50",
+                "overall_mean_score_percent": 57.34,
+            },
+        ],
+        "archived_rows": [
+            {
+                "run_date": "2026-12-19",
+                "selection_key": "smoke-mini-8",
+                "is_smoke": True,
+                "subject_id": "agent_memory",
+                "config_group": "baseline_top50",
+                "overall_mean_score_percent": 90.0,
+            }
+        ],
+    }
+    html = render_daily_trend_html(trend)
+    pos_latest = html.index('<option value="selection-8c9a1d0613ac9578e72c">')
+    pos_old = html.index('<option value="daily-v1-422">')
+    assert pos_latest < pos_old
+    assert "selection-8c9a1d0613ac9578e72c（最新 · 截至 2026-12-18）" in html
+    assert "daily-v1-422（截至 2026-12-14）" in html

@@ -275,22 +275,28 @@ def get_daily_trend_file(
         if not daily_index.daily_reports_catalog(wb.daily_reports)["days"]:
             raise FileNotFoundError("跨天趋势看板尚未生成")
         trend_doc = build_daily_trend(wb.daily_reports)
+    no_cache = {"Cache-Control": "no-cache, must-revalidate"}
     if ext == "json":
         raw = json.dumps(
             sanitize_json_value(trend_doc), ensure_ascii=False, indent=2, allow_nan=False
         )
-        return Response(content=raw.encode("utf-8"), media_type=REPORT_EXT_MIME["json"])
+        return Response(
+            content=raw.encode("utf-8"),
+            media_type=REPORT_EXT_MIME["json"],
+            headers=no_cache,
+        )
     if ext == "md":
         return Response(
             content=render_daily_trend_markdown(trend_doc).encode("utf-8"),
             media_type=REPORT_EXT_MIME["md"],
+            headers=no_cache,
         )
     html_bytes = inject_console_report_meta(
         render_daily_trend_html(trend_doc).encode("utf-8"),
         route="trend",
         back_link=trend_back,
     )
-    return Response(content=html_bytes, media_type=REPORT_EXT_MIME["html"])
+    return Response(content=html_bytes, media_type=REPORT_EXT_MIME["html"], headers=no_cache)
 
 
 @router.get("/daily-reports/{batch_id}")
