@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | `mem-eval` | `eval_cli.py` | 转发至 `mem_eval.engine.workers.*`、`cache_doctor` 与 `identity.cli` |
 | `mem-daily` | `daily_cli.py` | 转发至 `mem_eval_workbench.daily.*`（`run`/`target`/`prune`/`update`）与 `reporting.*`（`diff`/`summary`/`trend`） |
+| `mem-perf` | `perf_cli.py` | 性能剖面 `run`/`verify`/`report`/`compare` 及 `gateway`/`sut` 服务入口 |
 | `mem-workbench` | `workbench_cli.py` | `serve` 启动 Uvicorn FastAPI 工作台，`worker` 执行单个任务目录 |
 
 ## 行为铁律

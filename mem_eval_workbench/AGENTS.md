@@ -8,16 +8,18 @@
 | --- | --- |
 | `daily/` | 日评套件编排、时间盒优雅收尾、留存裁剪与孤儿进程回收、临时后端容器、SUT 源码检出与竞品执行 |
 | `reporting/` | 单对象日评报告、多对象汇总、同题配对 Diff、跨天趋势看板、`migrations.py` 与外置 `assets/` |
+| `perf/` | 性能剖面隔离策略、计划加载、perf-stub 网关、网关天花板探测与单 run 编排（锁/证据/报告/校验） |
 | `server/` | FastAPI + Pydantic + Uvicorn 工作台服务端（统一错误信封、同源校验、CSP、`/healthz` & `/readyz`） |
 | `mcp/` | 任务专属 loopback MCP 宿主与 `TaskMemoryServices` 生命周期管理 |
 | `frontend/` | 原生 ES Modules + 分层 CSS 前端工作台与 `explorer/` 存储浏览器（零构建链） |
-| `cli/` | 注册至 `pyproject.toml` `[project.scripts]` 的薄 CLI（`mem-eval`、`mem-daily`、`mem-workbench`） |
+| `cli/` | 注册至 `pyproject.toml` `[project.scripts]` 的薄 CLI（`mem-eval`、`mem-daily`、`mem-perf`、`mem-workbench`） |
 
 ## 行为铁律
 
 - 可以依赖 `mem_eval` 公开接口，严禁让 `mem_eval` 或 `mem_eval_gateway` 反向依赖本包。
 - `daily/` 的 Git 裸镜像在 `refs/mem-eval/` 下持久化分支和 `HEAD` 引用，供后续拉取协商增量。检出版本须以本次成功拉取的提交为准，禁止在拉取失败时回退到镜像中的旧版本。
 - 所有 `.js`/`.cjs`/`.mjs` 资产必须通过 `node --check`，单 `.css <= 400` 行，单 `.js <= 450` 行，单生产 `.py <= 600` 行。
+- 性能剖面只读 API `GET /api/perf/*` 不触发执行或修改持久化；perf-stub 网关不引入工作台 FastAPI/Pydantic 依赖，以便在独立模型运行环境启动。
 
 ## 与其他子目录的边界
 

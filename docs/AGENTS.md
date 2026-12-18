@@ -9,6 +9,7 @@
 | `architecture/engineering-overhaul-design.md` | 三顶层包物理隔离（`mem_eval` / `mem_eval_gateway` / `mem_eval_workbench`）与模块职责边界 |
 | `architecture/coding-standards.md` | 编码规范、文件规模红线、异常/API 契约、安全、留存与测试发布门禁 |
 | `architecture/longmemeval-final-architecture.md` | 方法论、身份、Gateway、缓存、状态和发布的运行级不变量 |
+| `architecture/perf-profile.md` | 性能评测剖面：协议、梯度指标、隔离、perf-stub 网关、CLI、只读 API 与对照纪律 |
 | `architecture/evaluation-system-architecture-evolution.md` | 多数据集 canonical 架构、数据契约、YAML sampling、执行链和状态边界 |
 | `architecture/README.md` | 架构文档入口与文档职责边界 |
 | `development/` | 新特性 Phase 实施模板（`phase-template.md`）与完备性门禁 |

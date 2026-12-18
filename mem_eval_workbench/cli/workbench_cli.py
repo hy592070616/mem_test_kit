@@ -36,6 +36,7 @@ def _add_serve_parser(sub: argparse._SubParsersAction) -> None:
         help="bench 根目录",
     )
     p.add_argument("--daily-reports", type=Path, help="日评报告根目录（默认 <bench>/reports）")
+    p.add_argument("--perf-root", type=Path, help="性能评测根目录（默认 <bench>/perf）")
     p.add_argument("--sut", type=Path, required=True, help="Agent Memory SUT 源码目录")
     p.add_argument("--kit-root", type=Path, default=default_kit_root(), help="mem_test_kit 根目录")
     p.add_argument("--ask-key", action="store_true", help="交互式无回显输入默认模型 API Key")
@@ -86,6 +87,7 @@ def _cmd_serve(ns: argparse.Namespace) -> int:
         sut=ns.sut.resolve(),
         root=ns.root.resolve(),
         daily_reports=ns.daily_reports.resolve() if ns.daily_reports else None,
+        perf_root=ns.perf_root.resolve() if ns.perf_root else None,
         kit_root=ns.kit_root.resolve(),
         host=ns.host,
         port=ns.port,

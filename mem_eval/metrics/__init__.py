@@ -69,6 +69,15 @@ from mem_eval.metrics.llm_judge import (
     current_judge_call_context,
     judge_call_boundary,
 )
+from mem_eval.metrics.perf_ladder import (
+    LevelSummaryOptions,
+    compute_knee,
+    describe_latency,
+    failure_ratio,
+    is_bimodal,
+    summarize_level,
+    update_consecutive_failures,
+)
 from mem_eval.metrics.perf_metrics import perf_metrics
 from mem_eval.metrics.qa_metrics import JudgeFn, qa_accuracy
 from mem_eval.metrics.run_summary import distribution, summarize_run
@@ -84,6 +93,7 @@ __all__ = [
     "GENERIC_PROMPT_PROFILE",
     "HISTORY_LENGTH_BUCKETS",
     "LONGMEMEVAL_PROMPT_PROFILE",
+    "LevelSummaryOptions",
     "REPORT_SCHEMA_VERSION",
     "CacheAggregation",
     "DiagnosisInput",
@@ -123,6 +133,12 @@ __all__ = [
     "normalize_competitor_contexts",
     "parse_cache_events",
     "perf_metrics",
+    "compute_knee",
+    "describe_latency",
+    "failure_ratio",
+    "is_bimodal",
+    "summarize_level",
+    "update_consecutive_failures",
     "precision_at_k",
     "qa_accuracy",
     "recall_at_k",

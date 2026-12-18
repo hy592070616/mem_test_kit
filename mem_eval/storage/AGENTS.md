@@ -18,6 +18,7 @@
 | `canonical_artifacts.py` | 规范尝试产物冻结与最终哈希清单 |
 | `profile_yaml.py` | 内容寻址 YAML 与任务不可变配置快照 |
 | `sut_journal.py` | 原生 SUT 持久回执、溯源与观测日志（`SUTJournal`） |
+| `perf_store.py` | 性能剖面运行、档位、样本引用仓储（`PerfRunStore`）；schema v2 新增 `perf_runs`/`perf_levels`/`perf_samples` |
 
 ## 行为铁律
 

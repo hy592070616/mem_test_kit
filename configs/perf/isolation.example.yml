@@ -1,0 +1,7 @@
+# 性能测量隔离策略模板。
+# 共享机器上建议 enabled: true，并只允许明确列出的容器名 pattern。
+enabled: false
+lock_path: work/perf/perf.lock
+allowed_container_patterns:
+  - "^agent-memory-evaluation-.*$"
+stop_commands: []

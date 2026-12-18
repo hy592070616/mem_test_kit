@@ -28,8 +28,9 @@ mem_test_kit/
 │   ├── server/                   #   FastAPI + Pydantic + Uvicorn（/healthz, /readyz, CSP, 同源保护）
 │   ├── mcp/                      #   任务专属 loopback MCP 宿主与服务管理
 │   ├── frontend/                 #   原生 ES Modules + 分层 CSS（零构建链，含 explorer 存储浏览器）
-│   └── cli/                      #   mem-eval / mem-daily / mem-workbench 薄 CLI
-├── configs/                      # 脱敏配置模板（sampling / suites / profiles / sut / environments.example.yml / local.env.example）
+│   ├── perf/                     #   性能评测剖面隔离、perf-stub 网关、网关天花板探测与运行编排
+│   └── cli/                      #   mem-eval / mem-daily / mem-perf / mem-workbench 薄 CLI
+├── configs/                      # 脱敏配置模板（sampling / suites / profiles / sut / perf / environments.example.yml / local.env.example）
 ├── deploy/                       # Docker / Compose / systemd / nginx / release.sh 不可变发布脚本
 ├── scripts/check.sh              # 本地一键质量门禁
 └── tests/                        # architecture（零基线）/ unit / integration / e2e
@@ -43,10 +44,13 @@ mem_test_kit/
 uv sync --frozen --python 3.11
 ```
 
-安装完成后可直接使用三个统一 CLI：
+安装完成后可直接使用四个统一 CLI：
 - `mem-eval --help`：评测控制面与引擎命令（`ctl`、`e2e`、`ir`、`scheduler`、`cache-doctor`、`identity`）
 - `mem-daily --help`：每日例行评测与报告生成（`run`、`target`、`prune`、`update`、`diff`、`summary`、`trend`）
+- `mem-perf --help`：性能评测剖面（`run`、`verify`、`report`、`compare`、`gateway`、`sut`）
 - `mem-workbench --help`：启动 FastAPI + Uvicorn 工作台（`serve`）或执行单个任务 worker（`worker`）
+
+性能评测剖面与质量评测并列，复用 RunStore / ArtifactStore / 工作台 / 报告基础设施，提供固定语料与并发梯度的吞吐、延迟、拐点与安全阀测量。协议、指标口径、隔离与对照纪律见 [性能评测剖面](docs/architecture/perf-profile.md)；配置模板在 `configs/perf/`。
 
 使用 `mem-daily run --help` 或 `mem-workbench serve --help` 查看分组参数。交互式终端会突出显示命令和错误，设置 `NO_COLOR=1` 可关闭颜色。`mem-daily run`、`diff`、`summary` 和 `trend` 将 HTML 报告路径提示写到交互式标准错误流。重定向标准错误流后不输出这些提示，JSON 标准输出可直接用于脚本。
 

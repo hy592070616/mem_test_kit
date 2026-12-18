@@ -12,6 +12,8 @@
 | `message_visibility.py` / `schema_temporal.py` | 提问时刻可见性过滤（`t_message <= cutoff`）与 schema-temporal 扩展/溯源翻译 |
 | `backend_clients.py` / `memory_store_inventory.py` / `explorer_backends.py` | Redis/ES/Milvus 只读客户端、容量测量与回环诊断浏览器 |
 | `http_client.py` / `http_service.py` | `mem-eval-sut-v1` 严格校验 HTTP 客户端与并发服务端 |
+| `perf_protocol.py` / `perf_http_client.py` / `perf_http_service.py` | `mem-eval-perf-sut-v1` 性能剖面协议、HTTP 客户端与服务端（可选 Bearer token） |
+| `perf_selftest.py` / `perf_jiuwen.py` | 性能剖面 selftest 与 agent-memory（jiuwen）参考适配器；jiuwen 依赖保持函数内延迟导入 |
 | `mcp_client.py` / `mcp_stdio.py` | 原生 Agent Memory MCP 工具面同步适配器与本机回环 stdio 中继 |
 | `service_backend.py` / `third_party.py` | 第三方固定源码原生引擎（Resurface/Mnemotree/starwingMem）的持久生命周期与 store 级隔离 |
 
@@ -24,6 +26,7 @@
 - `EvalHarness.ingest` 默认透传写入异常。只有显式记录拒绝的调用方可隔离 SDK 在提交前拒绝的单条助手消息。角色取自元数据，用户遗忘、关联确认校验失败和提交状态未知的错误必须上抛。
 - 第三方源码 checkout 必须零差异且匹配冻结 commit；inventory 与 explorer 只读，不得自动删除资源或访问非回环地址。
 - LoCoMo Refined 与 LongMemEval 的 `question_time` 仅作提示词参考，不施加 `t_message` 上界过滤。
+- 性能剖面适配器只实现 `PerfSUT` 原语（describe/reset/add/search/count），不改变 `MemorySUT` 既有质量评测行为；jiuwen 参考的 reset 必须在 scope 内清空并断言计数归零。
 
 ## 与其他子目录的边界
 

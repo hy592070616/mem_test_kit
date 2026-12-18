@@ -14,6 +14,7 @@
 - `diff.py`：同题配对 Diff 与回归门禁门面（依赖 `diff_builder.py` / `diff_render.py`）。
 - `trend.py`：日评与周评趋势聚合与看板门面（依赖 `trend_builder.py` / `trend_html.py`）。工作台按计划筛选报告摘要，聚合器按样本集、对象和配置取每天或 ISO 周最新完整结果。
 - `competitor_report.py`：参数化的多系统竞品横向对比收集与渲染器。
+- `perf_report.py`：性能剖面单 run 报告与跨系统对照（可比性矩阵、并排表、hard/soft 差异判定、未做项）。
 
 ## 工程不变量
 

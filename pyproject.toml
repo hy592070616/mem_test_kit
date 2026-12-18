@@ -45,6 +45,7 @@ dev = [
 [project.scripts]
 mem-eval = "mem_eval_workbench.cli.eval_cli:main"
 mem-daily = "mem_eval_workbench.cli.daily_cli:main"
+mem-perf = "mem_eval_workbench.cli.perf_cli:main"
 mem-workbench = "mem_eval_workbench.cli.workbench_cli:main"
 
 [tool.setuptools.packages.find]

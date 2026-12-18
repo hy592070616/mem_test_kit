@@ -18,6 +18,7 @@
 | `doctor.py`, `cache_doctor*.py`, `audit_observability.py`, `dedup_*.py` | RunStore 投影修复、响应缓存诊断/驱逐、审计可观测性与去重可行性分析 |
 | `comparison/` | 跨实验臂标准对比与原生 SUT 冒烟对比 |
 | `replay/` | QA 截断回放数据源投影、多截断重跑与报告构建/渲染 |
+| `perf/` | 性能剖面身份、可见性探针、顺序写/查基线、并发梯度执行器、安全阀、汇总与产物校验 |
 | `workers/` | Canonical Job Worker（历史/查询/IO/重试/启动）、Scheduler Worker、E2E/IR Runner 与 `evalctl` 后端操作 |
 
 ## 行为铁律

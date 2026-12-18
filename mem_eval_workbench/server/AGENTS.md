@@ -11,7 +11,7 @@
 | `middleware.py` | `X-Request-ID`、严格 CSP/安全头、同源 `Origin`/`Host` 校验、ETag 与路径穿越防护 |
 | `app.py` | `create_app(config)` 应用工厂、生命周期管理、路由挂载与静态资源服务 |
 | `schemas/` | Pydantic 请求与响应模型 |
-| `routes/` | 按领域拆分的 FastAPI `APIRouter`（`health`/`tasks`/`daily`/`routines`/`profiles`/`eval_sets`/`storage`/`ops`） |
+| `routes/` | 按领域拆分的 FastAPI `APIRouter`（`health`/`tasks`/`daily`/`routines`/`profiles`/`eval_sets`/`storage`/`ops`/`perf`） |
 | `services/` | 无 Web 框架耦合的领域服务层（单文件 `<= 550` 行） |
 
 ## 行为铁律

@@ -27,6 +27,7 @@ from mem_eval_workbench.server.routes import (
     eval_sets,
     health,
     ops,
+    perf,
     profiles,
     routines,
     storage,
@@ -305,6 +306,7 @@ def create_app(config: WorkbenchConfig) -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(daily.router)
     app.include_router(routines.router)
+    app.include_router(perf.router)
     _register_frontend_routes(
         app, _build_frontend_snapshot(state.frontend_dir, state.kit_source["commit"])
     )

@@ -69,6 +69,7 @@ class WorkbenchConfig:
     enable_warmup: bool = False
     allow_test_host: bool = True
     disk_min_free_gb: float = 1.0
+    perf_root: Path | None = None
 
     def resolved_bench(self) -> Path:
         return Path(self.bench).resolve()
@@ -86,6 +87,11 @@ class WorkbenchConfig:
         if self.daily_reports is not None:
             return Path(self.daily_reports).resolve()
         return (self.resolved_bench() / "reports").resolve()
+
+    def resolved_perf_root(self) -> Path:
+        if self.perf_root is not None:
+            return Path(self.perf_root).resolve()
+        return (self.resolved_bench() / "perf").resolve()
 
     def resolved_frontend_dir(self) -> Path:
         return Path(self.frontend_dir).resolve()

@@ -9,6 +9,7 @@
 3. [编码与工程规范](coding-standards.md)：Python/JS/CSS/Shell 规范、零基线规模红线、异常与 API 契约、配置安全、存储留存与发布门禁。
 4. [评测系统演进](evaluation-system-architecture-evolution.md)：多数据集 canonical 架构、Source Adapter、query-first selection、Task Protocol 与报告边界。
 5. [最终目标架构](longmemeval-final-architecture.md)：身份、Model Access、Gateway、缓存、RunStore、SUT、发布和恢复的运行级不变量。
+6. [性能评测剖面](perf-profile.md)：`mem-eval-perf-sut-v1` 协议、并发梯度、拐点/安全阀、隔离、perf-stub 网关、`mem-perf` 与只读 API。
 
 ## 当前系统摘要
 

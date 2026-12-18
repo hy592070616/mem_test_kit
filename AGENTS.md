@@ -8,7 +8,8 @@
 2. [编码与工程规范](docs/architecture/coding-standards.md)（Lint、规模红线、异常/API 契约、安全与留存红线）。
 3. [评测系统演进与当前多数据集架构](docs/architecture/evaluation-system-architecture-evolution.md)。
 4. [最终目标架构](docs/architecture/longmemeval-final-architecture.md)。
-5. 修改目录下的最近一级 `AGENTS.md`。
+5. [性能评测剖面](docs/architecture/perf-profile.md)。
+6. 修改目录下的最近一级 `AGENTS.md`。
 
 文档冲突时：运行/评测语义以最终目标架构为准，工程目录与代码规范以整改方案和编码规范为准。`.assistant-artifacts/` 是未跟踪临时材料，不可作为开发依据。
 
@@ -16,12 +17,12 @@
 
 ```text
 AGENTS.md                         项目唯一总入口（<= 180 行）
-pyproject.toml / uv.lock          统一依赖、CLI（mem-eval/mem-daily/mem-workbench）、ruff/mypy/pytest
+pyproject.toml / uv.lock          统一依赖、CLI（mem-eval/mem-daily/mem-perf/mem-workbench）、ruff/mypy/pytest
 .codecheck.cfg / .editorconfig    openLiBing CodeCheck 与统一代码格式配置
-mem_eval/                         评测内核（common/benchmark/storage/model_access/sut/metrics/engine）
+mem_eval/                         评测内核（common/benchmark/storage/model_access/sut/metrics/engine，含性能剖面 contracts/metrics/sut/engine/perf）
 mem_eval_gateway/                 独立双进程模型网关与公共中继（零业务语义，独立缓存与 key 调度）
-mem_eval_workbench/               接入形态（daily/reporting/server[FastAPI]/mcp/frontend[ESM]/cli）
-configs/                          脱敏配置模板（sampling/suites/profiles/sut/environments.example.yml）
+mem_eval_workbench/               接入形态（daily/reporting/server[FastAPI]/mcp/frontend[ESM]/cli/perf[性能编排与只读 API]）
+configs/                          脱敏配置模板（sampling/suites/profiles/sut/perf/environments.example.yml）
 deploy/                           部署资产（backend/compose/systemd/nginx/release.sh 不可变发布脚本）
 datasets/                         轻量化 canonical 目录索引（大文件不入 Git）
 scripts/check.sh                  本地一键质量门禁（语法 + 全仓 ruff + 零基线架构护栏 + 单测 + mypy）
@@ -40,6 +41,7 @@ mem-eval-run-health/                  项目本地只读运行健康检查 skill
 - RunStore state projection 是正常读路径，event replay 仅用于 doctor 修复；artifact file + hash 是 Stage 内容的唯一权威。
 - SUT memory store（Redis/ES/Milvus）成功保留、失败封存 manifest 后自动清理，人工删除前必须校验无 active consumer。
 - 正式 run、probe、replay 结果隔离；不保留旧目录（`local-mini8/`、`template/`、`infra/`）或兼容垫片（shim）。
+- 性能评测剖面与质量评测并列：使用冻结语料/网关/负载指纹、独立 store 与每档清库、invalid 档作废、单轮/非默认参数告警；不得修改已有质量评测语义。
 
 ## 开发与质量门禁
 
@@ -54,7 +56,7 @@ mem-eval-run-health/                  项目本地只读运行健康检查 skill
 Python 环境统一由 `uv`（Python 3.11 + `uv.lock`）管理；测试统一使用 `pytest`。
 
 ```bash
-# 1. 同步锁定环境（含 CLI：mem-eval / mem-daily / mem-workbench）
+# 1. 同步锁定环境（含 CLI：mem-eval / mem-daily / mem-perf / mem-workbench）
 uv sync --frozen --python 3.11
 
 # 2. 快速本地门禁（离线：Shell/JS 语法 + Node ESM 单测 + 全仓 ruff + 架构护栏 + 全量单测）

@@ -8,6 +8,7 @@
 | --- | --- |
 | `ir_metrics.py` | 确定性 IR 排序指标（Recall@k / Precision@k / nDCG@k / MRR / MAP / 证据源召回） |
 | `perf_metrics.py` | 检索端到端与分阶段耗时、返回 token 估算 |
+| `perf_ladder.py` | 性能剖面延迟分位数、梯度档汇总、拐点三值、失败率与双峰检测（纯函数） |
 | `qa_metrics.py` | 可插拔端到端 QA 准确率指标 |
 | `llm_judge.py` | 两步 LLMJudge（Generic / LongMemEval 口径）与协议失败审计边界 |
 | `mem0_longmemeval_prompt.py` | LongMemEval 答案生成与判分 Prompt 模板 |

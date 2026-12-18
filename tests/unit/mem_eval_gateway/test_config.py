@@ -312,6 +312,7 @@ class HotReloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "llm.json"
             path.write_text(json.dumps(llm_config(1)), encoding="utf-8")
+            base_mtime_ns = path.stat().st_mtime_ns
             applied: list[Any] = []
             watcher = HotReloadWatcher(
                 path,
@@ -323,10 +324,12 @@ class HotReloadTests(unittest.TestCase):
             self.assertEqual(applied[-1].revision, 1)
             path.write_text(json.dumps(llm_config(1)), encoding="utf-8")
             stat = path.stat()
-            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+            os.utime(path, ns=(stat.st_atime_ns, base_mtime_ns + 1_000_000))
             self.assertFalse(watcher.poll_once())
             self.assertEqual(watcher.reload_failures, 1)
             path.write_text(json.dumps(llm_config(2)), encoding="utf-8")
+            stat = path.stat()
+            os.utime(path, ns=(stat.st_atime_ns, base_mtime_ns + 2_000_000))
             self.assertTrue(watcher.poll_once())
             self.assertEqual(applied[-1].revision, 2)
 

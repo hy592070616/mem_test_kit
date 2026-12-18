@@ -19,6 +19,13 @@ from mem_eval.storage.evaluation_jobs import (
 )
 from mem_eval.storage.event_repo import EventRepository
 from mem_eval.storage.lease_repo import LeaseRepository
+from mem_eval.storage.perf_store import (
+    PerfLevelRecord,
+    PerfRunRegistration,
+    PerfRunStore,
+    PerfSamplesReference,
+    PerfStoreError,
+)
 from mem_eval.storage.run_store import (
     SCHEMA_VERSION,
     LeaseConflict,
@@ -54,6 +61,11 @@ __all__ = [
     "LeaseConflict",
     "LeaseRepository",
     "LeaseValidationError",
+    "PerfLevelRecord",
+    "PerfRunRegistration",
+    "PerfRunStore",
+    "PerfSamplesReference",
+    "PerfStoreError",
     "ProjectionConflict",
     "RunRecord",
     "RunRegistration",

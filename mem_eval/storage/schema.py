@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SQLITE_TIMEOUT_SECONDS = 30.0
 SQLITE_BUSY_TIMEOUT_MS = 30_000
 
@@ -239,6 +239,47 @@ CREATE INDEX IF NOT EXISTS store_references_by_store
   ON memory_store_references(memory_store_id, active);
 CREATE INDEX IF NOT EXISTS scheduler_jobs_by_run_status
   ON scheduler_jobs(run_id, status, priority DESC, created_at, job_id);
+CREATE TABLE IF NOT EXISTS perf_runs (
+    run_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    system TEXT NOT NULL,
+    sut_kind TEXT NOT NULL,
+    method_fingerprint TEXT NOT NULL,
+    deployment_fingerprint TEXT NOT NULL,
+    measurement_fingerprint TEXT NOT NULL,
+    plan_path TEXT NOT NULL,
+    plan_sha256 TEXT NOT NULL,
+    summary_path TEXT NOT NULL DEFAULT '',
+    summary_sha256 TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS perf_levels (
+    run_id TEXT NOT NULL,
+    round_label TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    valid INTEGER NOT NULL,
+    result_json BLOB NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, round_label, kind, level),
+    FOREIGN KEY (run_id) REFERENCES perf_runs(run_id)
+);
+CREATE TABLE IF NOT EXISTS perf_samples (
+    run_id TEXT NOT NULL,
+    round_label TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    artifact_path TEXT NOT NULL,
+    artifact_sha256 TEXT NOT NULL,
+    artifact_size INTEGER NOT NULL,
+    sample_count INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, round_label, kind, level),
+    FOREIGN KEY (run_id) REFERENCES perf_runs(run_id)
+);
+CREATE INDEX IF NOT EXISTS perf_levels_by_run ON perf_levels(run_id, kind, level);
+CREATE INDEX IF NOT EXISTS perf_samples_by_run ON perf_samples(run_id, kind, level);
 """
 
 

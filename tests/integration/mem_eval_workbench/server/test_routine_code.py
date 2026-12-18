@@ -25,8 +25,12 @@ def test_routine_sources_default_to_latest_branches_and_persist_edits(tmp_path: 
     url = "/api/routine-plans"
     data = client.get(url).json()
     kit = data["kit_source"]
-    assert kit["commit"] == environment_service.checkout_revision(cfg.kit_root)
-    assert f"工作台版本 {kit['commit']}" in client.get("/").text
+    assert kit["commit"] == (environment_service.checkout_revision(cfg.kit_root) or "")
+    index = client.get("/").text
+    if kit["commit"]:
+        assert f"工作台版本 {kit['commit']}" in index
+    else:
+        assert "workbench-version" not in index
     assert "recent_sources" not in data
     daily, weekly = data["plans"]
     assert "update_kit" not in daily and "update_competitors" not in daily

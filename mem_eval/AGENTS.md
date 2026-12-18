@@ -8,11 +8,11 @@
 | --- | --- |
 | `common/` | 共享基座：contracts、异常、哈希、原子 IO、时间格式化、仓库 URL、脱敏日志、配置装配与 Ports 协议 |
 | `benchmark/` | 多数据集适配、题型映射、query-first 与定向采样及 `SourceRegistry` |
-| `storage/` | SQLite WAL + `PRAGMA user_version` 存储（`RunStore`、`EvaluationJobStore`、`TurnCheckpointStore`、`ArtifactStore`、`SUTJournal`） |
+| `storage/` | SQLite WAL + `PRAGMA user_version` 存储（`RunStore`、`EvaluationJobStore`、`TurnCheckpointStore`、`ArtifactStore`、`SUTJournal`、`PerfRunStore`） |
 | `model_access/` | 业务层单次代理调用、重试/退避矩阵、错误分类、审计与数据集任务协议 |
-| `sut/` | `JiuwenMemory` 与竞品统一适配器、observer、后端探测与 MCP/HTTP 客户端 |
-| `metrics/` | IR / QA / 延迟 / 缓存 / 根因诊断纯指标计算（零 DB/网络依赖） |
-| `engine/` | 纯内核身份/指纹、方法配置、DAG 调度、CanonicalLauncher、存储生命周期、重放、对比与 worker |
+| `sut/` | `JiuwenMemory` 与竞品统一适配器、observer、后端探测、MCP/HTTP 客户端及 perf SUT 协议/selftest/jiuwen 参考 |
+| `metrics/` | IR / QA / 延迟 / 缓存 / 根因诊断与性能梯度纯指标计算（零 DB/网络依赖） |
+| `engine/` | 纯内核身份/指纹、方法配置、DAG 调度、CanonicalLauncher、存储生命周期、重放、对比、worker 与 perf runner |
 
 ## 行为铁律
 

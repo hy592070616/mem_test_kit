@@ -1,0 +1,60 @@
+# 性能评测 plan 模板：selftest，冒烟级缩短参数。
+# 仅用于验证客户端/执行器/报告链路；不要与正式 60s/7 档数据直接比较。
+# 当前 PerfPlan 契约要求内联完整 corpus；可用脚本从已冻结的 corpus JSON 生成。
+plan_version: 1
+run_id: perf-selftest-example
+system: selftest
+label: smoke-selftest
+corpus:
+  source: example
+  conv_id: 0
+  sample_id: sample_0
+  dataset_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  selection_sha256: "31e3989e1da9bb42a6bc7f055ebbca68c36da7ff82585dc398dc06373061b39a"
+  turns:
+    - dia_id: D1:1
+      session: session_1
+      speaker: Caroline
+      text: Caroline likes fish.
+      event_time: "2023-05-08T13:56:00+00:00"
+    - dia_id: D1:2
+      session: session_1
+      speaker: Melanie
+      text: Melanie likes tea.
+      event_time: "2023-05-08T13:57:00+00:00"
+  qa:
+    - conv_id: 0
+      qa_idx: 1
+      category: 1
+      question: What does Caroline like?
+      evidence_dia_ids: ["D1:1"]
+load:
+  levels: [1, 4]
+  search_duration_s: 5.0
+  add_multiplier: 2
+  sla_ms: 60000.0
+  join_grace_s: 10.0
+  rss_limit_mb: 12288.0
+  valve_fail_ratio: 0.5
+  warmup_turns: 2
+  rounds: 1
+  top_k: 10
+  visibility_timeout_s: 30.0
+gateway:
+  base_url: http://127.0.0.1:8100
+  model: bge-m3
+  dimensions: 1024
+  digest: local-bge-m3
+  workers: 1
+  batch_max: 16
+  batch_window_s: 0.02
+  max_length: 1024
+  backlog: 256
+  chat_stub: true
+  cache_disabled: true
+  retry_disabled: true
+sut:
+  kind: selftest
+  base_url: http://127.0.0.1:8200
+  token_env: PERF_SUT_TOKEN
+  timeout_s: 300.0
