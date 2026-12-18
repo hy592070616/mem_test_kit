@@ -330,15 +330,12 @@ def _render_question_row_pair(
     ret_tag = fmt_ret_cache_tag(as_dict(dur_row).get("retrieval_cache_state"))
     loc_tag = f"本地 {fmt_num(ret_loc, digits=1)}ms" if ret_loc is not None else ""
     ret_meta = [p for p in (ret_tag, loc_tag) if p]
+    ret_title_attr = f' title="{escape(" · ".join(ret_meta))}"' if ret_meta else ""
     ret_plain = fmt_num(ret_ms, digits=1) if ret_ms is not None else "—"
     ret_cell = (
-        (
-            f'{ret_plain} <span class="muted only-ov">（{escape(" · ".join(ret_meta))}）</span>'
-            if ret_meta
-            else ret_plain
-        )
-        if ret_ms is not None
-        else "—"
+        f'{ret_plain}<span class="muted only-ov"> {escape(ret_tag)}</span>'
+        if ret_ms is not None and ret_tag
+        else ret_plain
     )
     ret_lbl = fmt_ret_cache_label(as_dict(dur_row).get("retrieval_cache_state")) if dur_row else "—"
     q_tot_s = as_dict(dur_row).get("query_total_seconds")
@@ -359,19 +356,22 @@ def _render_question_row_pair(
     q_tok_txt = escape(fmt_actual_logical(q_tok, q_tok_log) if tok_row is not None else "—")
     al_tok_txt = escape(fmt_actual_logical(al_tok, al_tok_log) if tok_row is not None else "—")
     detail_html = render_question_detail_body_html(row, tok_row=tok_row, dur_row=dur_row)
+    qid_esc = escape(str(row["query_id"]))
+    ds_esc = escape(str(row["dataset_name"]))
     summary = (
         f"<tr{tr_attrs}>"
         f'<td class="num col-sticky-idx">{escape(str(row["index"]))}</td>'
-        f'<td class="col-sticky"><code>{escape(str(row["query_id"]))}</code></td>'
-        f'<td class="col-nowrap">{escape(str(row["dataset_name"]))}</td>'
-        f'<td class="col-nowrap v-col v-ov">{fam_txt}</td>'
+        f'<td class="col-sticky"><code title="{qid_esc}">{qid_esc}</code></td>'
+        f'<td class="col-nowrap"><span class="cell-clip" title="{ds_esc}">{ds_esc}</span></td>'
+        f'<td class="col-nowrap v-col v-ov">'
+        f'<span class="cell-clip" title="{fam_txt}">{fam_txt}</span></td>'
         f'<td class="num">{escape(str(row["top_k"]))}</td>'
         f'<td class="col-nowrap v-col v-ov">{status_badge_html(row["status"])}</td>'
         f'<td class="num v-col v-ov" title="评分指标：{metric_lbl}">'
         f"{escape(fmt_num(row['score'], digits=4))}</td>"
         f'<td class="col-nowrap">{res_badge}</td>'
-        f'<td class="num col-nowrap v-col v-ov v-lat" data-csv="{escape(ret_plain)}">'
-        f"{ret_cell}</td>"
+        f'<td class="num col-nowrap v-col v-ov v-lat" data-csv="{escape(ret_plain)}"'
+        f"{ret_title_attr}>{ret_cell}</td>"
         f'<td class="num v-col v-lat">{escape(fmt_num(ret_loc, digits=1))}</td>'
         f'<td class="col-nowrap v-col v-lat">{escape(ret_lbl)}</td>'
         f'<td class="num v-col v-lat">{escape(fmt_num(dur_st.get("answer"), digits=2))}</td>'
@@ -391,9 +391,11 @@ def _render_question_row_pair(
         f'<td class="num col-nowrap v-col v-tok" title="实际消耗 / 含缓存等效">'
         f"{escape(_stage_tok_cell(tok_row, tok_st, 'judge'))}</td>"
         f'<td class="num col-nowrap v-col v-ov v-tok" title="实际消耗 / 含缓存等效">'
-        f"{q_tok_txt}</td>"
+        f'<span class="cell-clip" title="实际消耗 / 含缓存等效：{q_tok_txt}">'
+        f"{q_tok_txt}</span></td>"
         f'<td class="num col-nowrap v-col v-ov v-tok" title="实际消耗 / 含缓存等效">'
-        f"{al_tok_txt}</td>"
+        f'<span class="cell-clip" title="实际消耗 / 含缓存等效：{al_tok_txt}">'
+        f"{al_tok_txt}</span></td>"
         f'<td class="num v-col v-tok">'
         f"{escape(fmt_num(as_dict(tok_row).get('allocated_embedding_tokens')))}</td>"
         f'<td class="num v-col v-ov">{escape(fmt_num(row["actual_k"]))}</td>'

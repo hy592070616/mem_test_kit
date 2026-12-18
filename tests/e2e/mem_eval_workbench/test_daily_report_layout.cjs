@@ -110,7 +110,7 @@ print(raw.replace("</head>", meta + "</head>", 1))
     assert.ok(state.gold5thWidth >= 200, `${view}: inner evidence text column crushed (${state.gold5thWidth}px)`);
     assert.equal(state.memLinkVisible, true, `${view}: console memory link must hydrate on lazy expand`);
     if (state.onlyOvDisplay !== null) {
-      assert.equal(state.onlyOvDisplay, view === "overview" ? "block" : "none", `${view}: .only-ov display mismatch`);
+      assert.equal(state.onlyOvDisplay, view === "overview" ? "inline" : "none", `${view}: .only-ov display mismatch`);
     }
   }
 
@@ -201,12 +201,17 @@ print(render_daily_report_html(report))
           h: Math.round(r.height),
           lines: td.getClientRects().length,
           textLines: (() => {
+            const target = td.querySelector(".cell-clip") || td;
             const range = document.createRange();
-            range.selectNodeContents(td);
+            range.selectNodeContents(target);
             return range.getClientRects().length;
           })(),
           badgeH: br ? Math.round(br.height) : null,
           clipped: td.scrollWidth > td.clientWidth + 1,
+          innerClipped: Boolean(
+            td.querySelector(".cell-clip") &&
+              td.querySelector(".cell-clip").scrollWidth > td.querySelector(".cell-clip").clientWidth + 1,
+          ),
         };
       };
       return {
@@ -214,6 +219,7 @@ print(render_daily_report_html(report))
         overflow: el.parentElement.scrollWidth - el.parentElement.clientWidth,
         blockedRowH: Math.round(blocked.getBoundingClientRect().height),
         beamRowH: Math.round(scored.getBoundingClientRect().height),
+        s4RowH: Math.round(document.querySelector("#s4 table tbody tr")?.getBoundingClientRect().height || 0),
         idxCell: cellBox(blocked, 0),
         dsCell: cellBox(blocked, 2),
         famCell: cellBox(blocked, 3),
@@ -228,12 +234,17 @@ print(render_daily_report_html(report))
     const msg = `${width}px: ${JSON.stringify(metrics)}`;
     assert.equal(metrics.grouped, false, msg);
     assert.ok(metrics.overflow <= 1, msg);
-    assert.ok(metrics.blockedRowH <= 68, `long error row must stay compact (was ${metrics.blockedRowH}px): ${msg}`);
-    assert.ok(metrics.beamRowH <= 68, `BEAM long-ID row must stay compact (was ${metrics.beamRowH}px): ${msg}`);
+    assert.ok(metrics.blockedRowH <= 44, `long error row must stay single-line (was ${metrics.blockedRowH}px): ${msg}`);
+    assert.ok(metrics.beamRowH <= 44, `BEAM long-ID row must stay single-line (was ${metrics.beamRowH}px): ${msg}`);
+    assert.ok(
+      Math.abs(metrics.beamRowH - metrics.s4RowH) <= 5,
+      `question row height (${metrics.beamRowH}px) must match #s4 summary row height (${metrics.s4RowH}px): ${msg}`,
+    );
     for (const key of ["idxCell", "dsCell", "famCell", "statusCell", "scoreCell", "resultCell", "diagCell", "beamDiagCell", "errCell"]) {
       assert.equal(metrics[key].clipped, false, `${key} clipped: ${msg}`);
     }
     assert.equal(metrics.dsCell.textLines, 1, `LongMemEval wrapped onto multiple lines: ${msg}`);
+    assert.equal(metrics.dsCell.innerClipped, false, `LongMemEval truncated: ${msg}`);
     assert.ok(metrics.statusCell.badgeH <= 28, `status badge wrapped: ${msg}`);
     assert.ok(metrics.resultCell.badgeH <= 28, `result badge wrapped: ${msg}`);
     assert.ok(metrics.diagCell.badgeH <= 28, `diag badge wrapped: ${msg}`);
