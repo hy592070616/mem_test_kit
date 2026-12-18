@@ -302,6 +302,8 @@ def _render_question_row_pair(
     )
     search_val = (str(row["query_id"]) + " " + str(row.get("question", ""))).lower()
     row_cls = "q-row q-failed" if is_failed else "q-row"
+    if orig_pos % 2 == 1:
+        row_cls += " row-alt"
     attributes = {
         "orig-idx": str(orig_pos),
         "qid": str(row["query_id"]),
