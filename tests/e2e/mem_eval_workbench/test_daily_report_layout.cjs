@@ -140,3 +140,87 @@ print(raw.replace("</head>", meta + "</head>", 1))
   assert.equal(emptyCheck.hidden, false);
   assert.equal(emptyCheck.colSpan, emptyCheck.vis);
 });
+
+test("overview table keeps short fields single-line and clamps long error text cleanly at 1440px+", async t => {
+  const root = path.resolve(__dirname, "../../..");
+  const html = execFileSync(process.env.PYTHON_BIN || "python", ["-c", `
+from tests.unit.mem_eval_workbench.reporting.test_daily_report import _sample_run_data
+from mem_eval_workbench.reporting.daily_report import build_daily_report, render_daily_report_html
+report = build_daily_report(_sample_run_data(), generated_at="2026-12-18T12:00:00+08:00")
+qs = report["3_question_results_and_accuracy"]["questions"]
+qs[0].update({
+    "index": 266,
+    "query_id": "91b15a6e",
+    "source_id": "longmemeval",
+    "dataset_name": "LongMemEval",
+    "canonical_family": "preference_personalization",
+    "status": "blocked",
+    "score": None,
+    "result_label": "不通过(阻塞)",
+    "diagnosis": {
+        "code": "content_policy_blocked",
+        "label": "内容安全拦截",
+        "reason": "历史构建被上游内容审核拦截（content_policy · dedup.single @ b28cdea2）：upstream content policy blocked the sample",
+    },
+    "error": "历史构建被上游内容审核拦截（content_policy · dedup.single @ b28cdea2）：upstream content policy blocked the sample",
+})
+qs[1].update({
+    "index": 269,
+    "query_id": "993da5e2",
+    "source_id": "longmemeval",
+    "dataset_name": "LongMemEval",
+    "canonical_family": "preference_personalization",
+    "status": "succeeded",
+    "score": 0.5,
+    "result_label": "0.500",
+})
+print(render_daily_report_html(report))
+`], {cwd: root, env: {...process.env, PYTHONPATH: root}, encoding: "utf8"});
+  const browser = await chromium.launch({channel: process.env.PLAYWRIGHT_CHANNEL || "chrome"});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(html);
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({width, height: 900});
+    const metrics = await page.locator("#q-detail-table").evaluate(el => {
+      const rows = [...el.querySelectorAll("tbody > tr.q-row:not([hidden])")];
+      const blocked = rows[0];
+      const scored = rows[1];
+      const cellBox = (tr, idx) => {
+        const td = tr.cells[idx];
+        const r = td.getBoundingClientRect();
+        const badge = td.querySelector(".badge");
+        const br = badge ? badge.getBoundingClientRect() : null;
+        return {
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          badgeH: br ? Math.round(br.height) : null,
+          clipped: td.scrollWidth > td.clientWidth + 1,
+        };
+      };
+      return {
+        grouped: el.classList.contains("q-fields"),
+        overflow: el.parentElement.scrollWidth - el.parentElement.clientWidth,
+        blockedRowH: Math.round(blocked.getBoundingClientRect().height),
+        idxCell: cellBox(blocked, 0),
+        dsCell: cellBox(blocked, 2),
+        famCell: cellBox(blocked, 3),
+        statusCell: cellBox(blocked, 5),
+        scoreCell: cellBox(scored, 6),
+        resultCell: cellBox(blocked, 7),
+        diagCell: cellBox(blocked, 26),
+        errCell: cellBox(blocked, 27),
+      };
+    });
+    const msg = `${width}px: ${JSON.stringify(metrics)}`;
+    assert.equal(metrics.grouped, false, msg);
+    assert.ok(metrics.overflow <= 1, msg);
+    assert.ok(metrics.blockedRowH <= 80, `long error row must stay clamped (was ${metrics.blockedRowH}px): ${msg}`);
+    for (const key of ["idxCell", "dsCell", "famCell", "statusCell", "scoreCell", "resultCell", "diagCell", "errCell"]) {
+      assert.equal(metrics[key].clipped, false, `${key} clipped: ${msg}`);
+    }
+    assert.ok(metrics.statusCell.badgeH <= 28, `status badge wrapped: ${msg}`);
+    assert.ok(metrics.resultCell.badgeH <= 28, `result badge wrapped: ${msg}`);
+    assert.ok(metrics.diagCell.badgeH <= 28, `diag badge wrapped: ${msg}`);
+  }
+});

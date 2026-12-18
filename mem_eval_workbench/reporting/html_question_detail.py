@@ -322,8 +322,10 @@ def render_question_detail_body_html(
             f"<pre class='ans' style='margin-top:6px'>{escape(raw_ans)}</pre>"
             "</details></div></div>"
         )
+    diag_tone = failure_tone(diag_code) if is_failed else "pass"
     reason_html = (
-        f'<div class="diag-reason"><strong>根因判定：</strong>{diagnosis_badge_html(diag)} '
+        f'<div class="diag-reason tone-{diag_tone}">'
+        f"<strong>根因判定：</strong>{diagnosis_badge_html(diag)} "
         f"{escape(str(diag.get('reason') or '—'))}</div>"
         if is_failed
         else ""
