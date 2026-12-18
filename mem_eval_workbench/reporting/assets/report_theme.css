@@ -174,13 +174,12 @@ table.wide-table th.col-sticky-idx+th.col-sticky,table.wide-table td.col-sticky-
 table.wide-table th.col-sticky{background:var(--surface-2);z-index:3}
 table.wide-table tbody tr td.col-sticky{background:var(--surface)}
 table.wide-table tbody tr:not(.q-row):not(.diff-row):nth-child(even) td.col-sticky{background:var(--surface-2)}
-table.wide-table tbody tr.q-row:nth-child(4n+3) td,table.wide-table tbody tr.q-row:nth-child(4n+3) td.col-sticky,table.wide-table tbody tr.q-row:nth-child(4n+3) td.col-sticky-idx{background:var(--surface-2)}
-table.wide-table tbody tr:hover td.col-sticky,table.wide-table tbody tr:hover td.col-sticky-idx{background:var(--surface-hover)}
-table.wide-table tbody tr.q-row.is-open td.col-sticky,table.wide-table tbody tr.q-row.is-open td.col-sticky-idx,table.wide-table tbody tr.diff-row.is-open td.col-sticky{background:var(--surface-open)}
+table.wide-table tbody tr:not(.q-row):hover td.col-sticky,table.wide-table tbody tr:not(.q-row):hover td.col-sticky-idx{background:var(--surface-hover)}
+table.wide-table tbody tr.q-row.is-open td,table.wide-table tbody tr.diff-row.is-open td.col-sticky{background:var(--surface-open)}
 tbody tr:nth-child(even){background:var(--surface-2)}
-tbody tr.q-row:nth-child(even),tbody tr.diff-row:nth-child(even){background:var(--surface)}
-tbody tr.q-row:nth-child(4n+3),tbody tr.diff-row:nth-child(4n+3){background:var(--surface-2)}
-tbody tr:hover{background:var(--surface-hover)}
+tbody tr.q-row,tbody tr.diff-row:nth-child(even){background:var(--surface)}
+tbody tr.diff-row:nth-child(4n+3){background:var(--surface-2)}
+tbody tr:not(.q-row):hover{background:var(--surface-hover)}
 tr.empty-filter-row td{text-align:center;padding:24px 12px;color:var(--muted);background:var(--surface)!important}
 
 /* Badges & Code */

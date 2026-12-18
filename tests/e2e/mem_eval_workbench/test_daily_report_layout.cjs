@@ -166,13 +166,18 @@ qs[0].update({
 })
 qs[1].update({
     "index": 269,
-    "query_id": "993da5e2",
-    "source_id": "longmemeval",
-    "dataset_name": "LongMemEval",
-    "canonical_family": "preference_personalization",
+    "query_id": "beam:100k:10:contradiction_resolution:0",
+    "source_id": "beam",
+    "dataset_name": "BEAM",
+    "canonical_family": "abstention",
     "status": "succeeded",
     "score": 0.5,
     "result_label": "0.500",
+    "diagnosis": {
+        "code": "answer_wrong_with_evidence",
+        "label": "证据齐全但作答出错",
+        "reason": "证据齐全但作答出错",
+    },
 })
 print(render_daily_report_html(report))
 `], {cwd: root, env: {...process.env, PYTHONPATH: root}, encoding: "utf8"});
@@ -202,6 +207,7 @@ print(render_daily_report_html(report))
         grouped: el.classList.contains("q-fields"),
         overflow: el.parentElement.scrollWidth - el.parentElement.clientWidth,
         blockedRowH: Math.round(blocked.getBoundingClientRect().height),
+        beamRowH: Math.round(scored.getBoundingClientRect().height),
         idxCell: cellBox(blocked, 0),
         dsCell: cellBox(blocked, 2),
         famCell: cellBox(blocked, 3),
@@ -209,18 +215,49 @@ print(render_daily_report_html(report))
         scoreCell: cellBox(scored, 6),
         resultCell: cellBox(blocked, 7),
         diagCell: cellBox(blocked, 26),
+        beamDiagCell: cellBox(scored, 26),
         errCell: cellBox(blocked, 27),
       };
     });
     const msg = `${width}px: ${JSON.stringify(metrics)}`;
     assert.equal(metrics.grouped, false, msg);
     assert.ok(metrics.overflow <= 1, msg);
-    assert.ok(metrics.blockedRowH <= 80, `long error row must stay clamped (was ${metrics.blockedRowH}px): ${msg}`);
-    for (const key of ["idxCell", "dsCell", "famCell", "statusCell", "scoreCell", "resultCell", "diagCell", "errCell"]) {
+    assert.ok(metrics.blockedRowH <= 58, `long error row must stay compact (was ${metrics.blockedRowH}px): ${msg}`);
+    assert.ok(metrics.beamRowH <= 58, `BEAM long-ID row must stay compact (was ${metrics.beamRowH}px): ${msg}`);
+    for (const key of ["idxCell", "dsCell", "famCell", "statusCell", "scoreCell", "resultCell", "diagCell", "beamDiagCell", "errCell"]) {
       assert.equal(metrics[key].clipped, false, `${key} clipped: ${msg}`);
     }
     assert.ok(metrics.statusCell.badgeH <= 28, `status badge wrapped: ${msg}`);
     assert.ok(metrics.resultCell.badgeH <= 28, `result badge wrapped: ${msg}`);
     assert.ok(metrics.diagCell.badgeH <= 28, `diag badge wrapped: ${msg}`);
+    assert.ok(metrics.beamDiagCell.badgeH <= 28, `BEAM diag badge wrapped: ${msg}`);
+
+    // Verify no zebra grey striping and no partial/full grey hover mismatch on row 1 vs row 2.
+    const surfaceBg = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.style.background = "var(--surface)";
+      document.body.appendChild(probe);
+      const bg = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return bg;
+    });
+    const qRows = page.locator("#q-detail-table > tbody > tr.q-row:not([hidden])");
+    for (const rowIdx of [0, 1]) {
+      await qRows.nth(rowIdx).hover();
+      const bgs = await qRows.nth(rowIdx).evaluate(tr => {
+        const trBg = getComputedStyle(tr).backgroundColor;
+        const tdBgs = [...tr.cells]
+          .filter(td => getComputedStyle(td).display !== "none")
+          .map(td => getComputedStyle(td).backgroundColor);
+        return {trBg, tdBgs};
+      });
+      assert.equal(bgs.trBg, surfaceBg, `${width}px row ${rowIdx} tr bg changed on hover: ${JSON.stringify(bgs)}`);
+      for (const tdBg of bgs.tdBgs) {
+        assert.ok(
+          tdBg === surfaceBg || tdBg === "rgba(0, 0, 0, 0)",
+          `${width}px row ${rowIdx} td bg mismatch on hover: ${JSON.stringify(bgs)}`,
+        );
+      }
+    }
   }
 });
