@@ -199,6 +199,12 @@ print(render_daily_report_html(report))
         return {
           w: Math.round(r.width),
           h: Math.round(r.height),
+          lines: td.getClientRects().length,
+          textLines: (() => {
+            const range = document.createRange();
+            range.selectNodeContents(td);
+            return range.getClientRects().length;
+          })(),
           badgeH: br ? Math.round(br.height) : null,
           clipped: td.scrollWidth > td.clientWidth + 1,
         };
@@ -222,41 +228,63 @@ print(render_daily_report_html(report))
     const msg = `${width}px: ${JSON.stringify(metrics)}`;
     assert.equal(metrics.grouped, false, msg);
     assert.ok(metrics.overflow <= 1, msg);
-    assert.ok(metrics.blockedRowH <= 58, `long error row must stay compact (was ${metrics.blockedRowH}px): ${msg}`);
-    assert.ok(metrics.beamRowH <= 58, `BEAM long-ID row must stay compact (was ${metrics.beamRowH}px): ${msg}`);
+    assert.ok(metrics.blockedRowH <= 68, `long error row must stay compact (was ${metrics.blockedRowH}px): ${msg}`);
+    assert.ok(metrics.beamRowH <= 68, `BEAM long-ID row must stay compact (was ${metrics.beamRowH}px): ${msg}`);
     for (const key of ["idxCell", "dsCell", "famCell", "statusCell", "scoreCell", "resultCell", "diagCell", "beamDiagCell", "errCell"]) {
       assert.equal(metrics[key].clipped, false, `${key} clipped: ${msg}`);
     }
+    assert.equal(metrics.dsCell.textLines, 1, `LongMemEval wrapped onto multiple lines: ${msg}`);
     assert.ok(metrics.statusCell.badgeH <= 28, `status badge wrapped: ${msg}`);
     assert.ok(metrics.resultCell.badgeH <= 28, `result badge wrapped: ${msg}`);
     assert.ok(metrics.diagCell.badgeH <= 28, `diag badge wrapped: ${msg}`);
     assert.ok(metrics.beamDiagCell.badgeH <= 28, `BEAM diag badge wrapped: ${msg}`);
 
-    // Verify no zebra grey striping and no partial/full grey hover mismatch on row 1 vs row 2.
-    const surfaceBg = await page.evaluate(() => {
-      const probe = document.createElement("div");
-      probe.style.background = "var(--surface)";
-      document.body.appendChild(probe);
-      const bg = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      return bg;
+    // Verify zebra striping and full-row hover match the other wide tables (no split hover).
+    const palette = await page.evaluate(() => {
+      const resolve = expr => {
+        const probe = document.createElement("div");
+        probe.style.background = expr;
+        document.body.appendChild(probe);
+        const bg = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return bg;
+      };
+      return {
+        surface: resolve("var(--surface)"),
+        surface2: resolve("var(--surface-2)"),
+        hover: resolve("var(--surface-hover)"),
+      };
     });
     const qRows = page.locator("#q-detail-table > tbody > tr.q-row:not([hidden])");
+    // Move pointer away from the table first to verify rest zebra striping (odd=surface, even=surface-2).
+    await page.mouse.move(0, 0);
+    const restBgs = await qRows.evaluateAll(rows => rows.slice(0, 2).map(tr => ({
+      trBg: getComputedStyle(tr).backgroundColor,
+      tdBgs: [...tr.cells]
+        .filter(td => getComputedStyle(td).display !== "none")
+        .map(td => getComputedStyle(td).backgroundColor),
+      padTop: getComputedStyle(tr.cells[0]).paddingTop,
+      padBottom: getComputedStyle(tr.cells[0]).paddingBottom,
+    })));
+    assert.equal(restBgs[0].trBg, palette.surface, `${width}px row 0 rest bg: ${JSON.stringify(restBgs[0])}`);
+    assert.equal(restBgs[1].trBg, palette.surface2, `${width}px row 1 rest bg: ${JSON.stringify(restBgs[1])}`);
+    assert.equal(restBgs[0].padTop, "8px");
+    assert.equal(restBgs[0].padBottom, "8px");
+    for (const tdBg of restBgs[1].tdBgs) {
+      assert.equal(tdBg, palette.surface2, `${width}px row 1 zebra mismatch: ${JSON.stringify(restBgs[1])}`);
+    }
+    // Hovering both row 0 (odd) and row 1 (even) must highlight EVERY visible cell uniformly.
     for (const rowIdx of [0, 1]) {
       await qRows.nth(rowIdx).hover();
-      const bgs = await qRows.nth(rowIdx).evaluate(tr => {
-        const trBg = getComputedStyle(tr).backgroundColor;
-        const tdBgs = [...tr.cells]
+      const bgs = await qRows.nth(rowIdx).evaluate(tr => ({
+        trBg: getComputedStyle(tr).backgroundColor,
+        tdBgs: [...tr.cells]
           .filter(td => getComputedStyle(td).display !== "none")
-          .map(td => getComputedStyle(td).backgroundColor);
-        return {trBg, tdBgs};
-      });
-      assert.equal(bgs.trBg, surfaceBg, `${width}px row ${rowIdx} tr bg changed on hover: ${JSON.stringify(bgs)}`);
+          .map(td => getComputedStyle(td).backgroundColor),
+      }));
+      assert.equal(bgs.trBg, palette.hover, `${width}px row ${rowIdx} tr hover bg: ${JSON.stringify(bgs)}`);
       for (const tdBg of bgs.tdBgs) {
-        assert.ok(
-          tdBg === surfaceBg || tdBg === "rgba(0, 0, 0, 0)",
-          `${width}px row ${rowIdx} td bg mismatch on hover: ${JSON.stringify(bgs)}`,
-        );
+        assert.equal(tdBg, palette.hover, `${width}px row ${rowIdx} split hover bg: ${JSON.stringify(bgs)}`);
       }
     }
   }
