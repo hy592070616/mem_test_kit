@@ -273,6 +273,40 @@ def _load_existing_index_entries(date_dir: Path) -> dict[str, dict[str, Any]]:
     return merged
 
 
+def is_target_report_terminal_ok(
+    acc: Mapping[str, Any],
+    run_dir: Path | None = None,
+) -> bool:
+    """Return True when all planned questions reached terminal states with >= 1 success."""
+    if run_dir is not None:
+        status_path = run_dir / "run-status.json"
+        if status_path.is_file():
+            try:
+                status_doc = json.loads(status_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                status_doc = {}
+            if isinstance(status_doc, Mapping):
+                st = str(status_doc.get("state") or "").strip().lower()
+                reason = str(status_doc.get("completion_reason") or "").strip().lower()
+                bad = {
+                    "running",
+                    "preflight",
+                    "blocked",
+                    "time_boxed",
+                    "skipped_time_boxed",
+                    "interrupted",
+                    "stopped",
+                    "failed",
+                }
+                if st in bad or reason in bad:
+                    return False
+    planned = int(acc.get("planned_questions") or 0)
+    succeeded = int(acc.get("succeeded_questions") or 0)
+    failed = int(acc.get("failed_questions") or 0)
+    blocked = int(acc.get("blocked_questions") or 0)
+    return planned > 0 and succeeded > 0 and (succeeded + failed + blocked) >= planned
+
+
 def _scan_unindexed_report_dirs(date_dir: Path, merged: dict[str, dict[str, Any]]) -> None:
     if not date_dir.is_dir():
         return
@@ -285,10 +319,7 @@ def _scan_unindexed_report_dirs(date_dir: Path, merged: dict[str, dict[str, Any]
         try:
             rep = json.loads((child / REPORT_FILENAMES[0]).read_text(encoding="utf-8"))
             acc = rep["3_question_results_and_accuracy"]["overall_accuracy"]
-            ok = (
-                acc["succeeded_questions"] == acc["planned_questions"]
-                and acc["planned_questions"] > 0
-            )
+            ok = is_target_report_terminal_ok(acc, child)
             merged[out_rel] = summarize_report_for_index(
                 child,
                 date_dir=date_dir,
@@ -407,6 +438,7 @@ def write_daily_index(
 __all__ = [
     "allocate_append_only_out_dir",
     "build_execution_plan",
+    "is_target_report_terminal_ok",
     "merge_date_index_entries",
     "summarize_report_for_index",
     "target_out_dir",

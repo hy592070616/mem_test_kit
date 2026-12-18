@@ -13,10 +13,15 @@ FAILURE_TAXONOMY: dict[str, dict[str, str]] = {
         "tone": "pass",
         "description": "本题已通过（或满分）。",
     },
+    "content_policy_blocked": {
+        "label": "内容安全拦截",
+        "tone": "fail",
+        "description": "样本内容触发上游模型内容安全审核拦截，未完成写入或评测。",
+    },
     "runtime_error": {
         "label": "运行异常",
         "tone": "fail",
-        "description": "检索、作答或判分阶段出现异常、超时或依赖缺失，未完成评测。",
+        "description": "写入、检索、作答或判分阶段出现异常、超时或协议校验失败，本题未通过。",
     },
     "extraction_loss": {
         "label": "写入/抽取丢失",
@@ -56,6 +61,7 @@ FAILURE_TAXONOMY: dict[str, dict[str, str]] = {
 }
 
 FAILURE_DISPLAY_ORDER: tuple[str, ...] = (
+    "content_policy_blocked",
     "runtime_error",
     "extraction_loss",
     "retrieval_miss",

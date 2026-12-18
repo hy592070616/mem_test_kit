@@ -193,6 +193,53 @@ class RunReportOptions:
     time_limit_seconds: float | None = None
 
 
+def _strict_nonneg_int(val: Any) -> int | None:
+    if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+        return None
+    return val
+
+
+def _all_jobs_terminal_with_progress(
+    out: Path,
+    native_report: Mapping[str, Any],
+    expected: int,
+    expected_cutoffs: int,
+    sources: Mapping[str, Any],
+) -> tuple[bool, int]:
+    """Return ``(ok, succeeded_cutoffs)`` when full scope finished with >= 1 success."""
+    launcher_path = out / "runtime/canonical-launcher.json"
+    if not launcher_path.is_file() or expected_cutoffs <= 0:
+        return False, 0
+    try:
+        launcher_doc = json.loads(launcher_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, 0
+    jobs = launcher_doc.get("jobs") if isinstance(launcher_doc, Mapping) else None
+    if not isinstance(jobs, Mapping):
+        return False, 0
+    queued = _strict_nonneg_int(jobs.get("queued"))
+    running = _strict_nonneg_int(jobs.get("running"))
+    cancelled = _strict_nonneg_int(jobs.get("cancelled", 0))
+    if queued != 0 or running != 0 or cancelled != 0:
+        return False, 0
+    scope_ok = (
+        native_report.get("query_count") == expected
+        and set(native_report.get("source_ids") or ()) == set(sources)
+        and native_report.get("query_cutoff_count") == expected_cutoffs
+    )
+    if not scope_ok:
+        return False, 0
+    counts = native_report.get("status_counts")
+    if not isinstance(counts, Mapping):
+        return False, 0
+    succeeded = _strict_nonneg_int(counts.get("succeeded", 0)) or 0
+    failed = _strict_nonneg_int(counts.get("failed", 0)) or 0
+    blocked = _strict_nonneg_int(counts.get("blocked", 0)) or 0
+    if succeeded <= 0 or (succeeded + failed + blocked) != expected_cutoffs:
+        return False, 0
+    return True, succeeded
+
+
 def _classify_run_outcome(
     out: Path,
     *,
@@ -238,11 +285,27 @@ def _classify_run_outcome(
                 ),
             )
             return 0
+        all_terminal, succeeded_cutoffs = _all_jobs_terminal_with_progress(
+            out, native_report, expected, expected_cutoffs, sources
+        )
+        if all_terminal:
+            not_passed = max(0, expected_cutoffs - succeeded_cutoffs)
+            state.update(
+                state="completed",
+                completion_reason="completed_with_case_failures",
+                note=(
+                    f"评测已全部跑完（{succeeded_cutoffs}/{expected_cutoffs} 项完成评测，"
+                    f"{not_passed} 项用例不通过/阻塞，原因详见 "
+                    "[daily_eval_report.html](daily_eval_report.html) / "
+                    "[daily_eval_report.md](daily_eval_report.md)）。"
+                ),
+            )
+            return 0
         state.update(
             state="completed_with_errors",
             completion_reason="completed_with_errors",
             note=(
-                "评测已结束，存在失败或未完成题项，详见 "
+                "评测未完整执行，存在未运行或系统级失败题项，详见 "
                 "[daily_eval_report.md](daily_eval_report.md)。"
             ),
         )
