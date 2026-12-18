@@ -193,10 +193,11 @@ test("routine panel surfaces skipped_busy and error from last scheduled trigger"
   assert.match(html, /上次定时触发（2026\/12\/12 00:00）启动失败/);
 });
 
-test("report and summary links open in the same tab so browser back returns to workbench", () => {
+test("report and summary links open in a new tab with noopener noreferrer", () => {
   const link = reportLink("0123456789abcdef0123456789abcdef");
   assert.match(link, /href="\/reports\/0123456789abcdef0123456789abcdef\/daily_eval_report\.html"/);
-  assert.doesNotMatch(link, /target="_blank"/);
+  assert.match(link, /target="_blank"/);
+  assert.match(link, /rel="noopener noreferrer"/);
 
   const rowHtml = renderSuiteRows(
     {
@@ -212,6 +213,8 @@ test("report and summary links open in the same tab so browser back returns to w
     },
     [],
   );
-  assert.match(rowHtml, /href="\/daily-reports\/2026-12-12_10-09-53\/daily-summary\.html">汇总对比<\/a>/);
-  assert.doesNotMatch(rowHtml, /daily-summary\.html"[^>]*target="_blank"/);
+  assert.match(
+    rowHtml,
+    /href="\/daily-reports\/2026-12-12_10-09-53\/daily-summary\.html" target="_blank" rel="noopener noreferrer">汇总对比 ↗<\/a>/,
+  );
 });

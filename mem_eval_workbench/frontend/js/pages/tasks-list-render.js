@@ -95,7 +95,7 @@ export function renderChildRow(sub, availTargets, isArchived = false, opts = {})
   const compareMode = Boolean(opts.compareMode);
   const diffKey = `daily:${sub.run_dir}`;
   const actions = [];
-  if (sub.has_html) actions.push(`<a href="${escapeHTML(sub.html_url)}">报告</a>`);
+  if (sub.has_html) actions.push(`<a href="${escapeHTML(sub.html_url)}" target="_blank" rel="noopener noreferrer">报告 ↗</a>`);
   else if (sub.status === "running" || sub.status === "stopping") actions.push(`<a href="#/suite/${encodeURIComponent(sub.batch_id)}">进度详情</a>`);
   const matchedAvail = availTargets.find(
     (item) => (sub.target_id && item.id === sub.target_id) || (sub.run_name && item.output_dir === sub.run_name) || (sub.routine_config_id && item.task_id === sub.routine_config_id),
@@ -130,7 +130,7 @@ export function renderChildRow(sub, availTargets, isArchived = false, opts = {})
     <td><div class="tree-child-entry">
       ${leadingHtml}
       <div>
-        ${titleHref ? `<a href="${titleHref}">${escapeHTML(titleLabel)}</a>` : sub.has_html ? `<a href="${escapeHTML(sub.html_url)}">${escapeHTML(titleLabel)}</a>` : `<strong>${escapeHTML(titleLabel)}</strong>`}
+        ${titleHref ? `<a href="${titleHref}">${escapeHTML(titleLabel)}</a>` : sub.has_html ? `<a href="${escapeHTML(sub.html_url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(titleLabel)}</a>` : `<strong>${escapeHTML(titleLabel)}</strong>`}
         ${subMeta.length ? `<small class="mono">${escapeHTML(subMeta.join(" · "))}</small>` : ""}
       </div>
     </div></td>
@@ -170,7 +170,7 @@ export function renderSuiteRows(b, availTargets, opts = {}) {
     : `<div class="suite-summary-cell"><strong>${b.completed_targets}/${b.total_targets} 目标</strong><small>${b.report_count} 份报告</small></div>`;
   const isProtectedFormal = Boolean(b.is_formal_daily && Number(b.completed_targets || 0) > 0);
   const suiteActions = [];
-  if (b.has_summary) suiteActions.push(`<a href="${escapeHTML(b.summary_url)}">汇总对比</a>`);
+  if (b.has_summary) suiteActions.push(`<a href="${escapeHTML(b.summary_url)}" target="_blank" rel="noopener noreferrer">汇总对比 ↗</a>`);
   suiteActions.push(`<a href="#/suite/${encodeURIComponent(b.batch_id)}">详情</a>`);
   if (b.active && b.can_stop) {
     suiteActions.push(`<button type="button" class="btn-sm danger-btn" data-stop-suite="${escapeHTML(b.batch_id)}" data-instance-id="${escapeHTML(b.instance_id || "")}" data-suite-kind="${escapeHTML(info.tagLabel)}">优雅停止</button>`);
@@ -232,7 +232,7 @@ export function renderStandaloneRow(t, opts = {}) {
   else actions.push(`<a href="#/task/${encodeURIComponent(t.id)}">查看进度</a>`);
   if (t.matched_daily_baseline?.diff_url) {
     const b = t.matched_daily_baseline;
-    actions.push(`<a href="${escapeHTML(b.diff_url)}" title="对比最新正式日评 ${escapeHTML(b.date)} ${escapeHTML(b.config_group)}">对比日评 Diff</a>`);
+    actions.push(`<a href="${escapeHTML(b.diff_url)}" target="_blank" rel="noopener noreferrer" title="对比最新正式日评 ${escapeHTML(b.date)} ${escapeHTML(b.config_group)}">对比日评 Diff ↗</a>`);
   }
   if (hasStorage(t)) actions.push(storageLink(t.id));
   if (!["running", "queued", "stopping"].includes(t.status)) {

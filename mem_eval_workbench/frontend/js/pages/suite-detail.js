@@ -79,7 +79,7 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
   const subText = [info.subtitle, sampleText].filter(Boolean).join(" · ");
   const isProtectedFormal = Boolean(b.is_formal_daily && Number(b.completed_targets || 0) > 0);
   const actionsHtml =
-    (b.has_summary ? `<a class="btn primary" href="${escapeHTML(b.summary_url)}">${b.is_formal_daily ? "当日汇总对比" : "批次汇总对比"}</a>` : "") +
+    (b.has_summary ? `<a class="btn primary" href="${escapeHTML(b.summary_url)}" target="_blank" rel="noopener noreferrer">${b.is_formal_daily ? "当日汇总对比 ↗" : "批次汇总对比 ↗"}</a>` : "") +
     (!info.isProfileSuite ? btn("#/tasks?schedule=1", "定时任务管理") : "") +
     (b.active && b.can_stop ? '<button type="button" id="suite-stop" class="danger-btn">优雅停止</button>' : "") +
     (!b.active ? `<button type="button" id="suite-delete" class="danger-btn">${isProtectedFormal ? "删除正式基线" : "删除批次"}</button>` : "");
@@ -116,7 +116,7 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
       if (t.cache?.llm) cacheParts.push(`LLM ${t.cache.llm.hit_rate_percent}%`);
       if (t.cache?.embedding) cacheParts.push(`Emb ${t.cache.embedding.hit_rate_percent}%`);
       const links = [];
-      if (t.has_html) links.push(`<a href="${escapeHTML(t.html_url)}">HTML</a>`);
+      if (t.has_html) links.push(`<a href="${escapeHTML(t.html_url)}" target="_blank" rel="noopener noreferrer">HTML ↗</a>`);
       if (t.json_url) links.push(`<a href="${escapeHTML(t.json_url)}" target="_blank" rel="noopener noreferrer">JSON</a>`);
       if (t.md_url) links.push(`<a href="${escapeHTML(t.md_url)}" target="_blank" rel="noopener noreferrer">MD</a>`);
       if (t.console_task_id) links.push(`<a href="#/task/${escapeHTML(t.console_task_id)}">查看配置</a>`);
@@ -124,7 +124,7 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
       if (t.profile_id) links.push(`<a target="_blank" rel="noopener" href="#/profile-edit/${encodeURIComponent(t.profile_id)}">编辑方案 ↗</a>`);
       else if (targetProfId && info.isRoutine) links.push(`<a target="_blank" rel="noopener" href="#/configs?profile=${encodeURIComponent(targetProfId)}">编辑方案 ↗</a>`);
       if (t.prev_official_baseline?.diff_url) {
-        links.push(`<a href="${escapeHTML(t.prev_official_baseline.diff_url)}" title="对比上期正式主干 ${escapeHTML(t.prev_official_baseline.batch_id)}">对比上期主干</a>`);
+        links.push(`<a href="${escapeHTML(t.prev_official_baseline.diff_url)}" target="_blank" rel="noopener noreferrer" title="对比上期正式主干 ${escapeHTML(t.prev_official_baseline.batch_id)}">对比上期主干 ↗</a>`);
       }
       if (t.console_task_id && t.subject_id === "agent_memory") links.push(storageLink(t.console_task_id));
       return `<tr>
@@ -143,7 +143,7 @@ export async function suiteDetailPage(batchId, gen, defaultsP, opts = {}) {
 
   const archivedSection = (b.archived_runs || []).length
     ? `<section class="panel"><details id="suite-archived-details"${state.suiteArchivedOpen.has(batchId) ? " open" : ""}><summary>同日历史重跑记录（${b.archived_runs.length} 条）</summary><div class="tablewrap wb-mt-12"><table><thead><tr><th>目录名</th><th class="col-fit">状态</th><th class="col-fit col-center">均分</th><th class="col-fit col-actions">报告</th></tr></thead><tbody>${b.archived_runs
-        .map((r) => `<tr><td><code>${escapeHTML(r.run_name)}</code></td><td class="col-fit">${badge(r)}</td><td class="col-fit col-center">${percent(r.score)}</td><td class="col-fit col-actions">${r.has_html ? `<a href="${escapeHTML(r.html_url)}">查看报告</a>` : '<span class="muted">—</span>'}</td></tr>`)
+        .map((r) => `<tr><td><code>${escapeHTML(r.run_name)}</code></td><td class="col-fit">${badge(r)}</td><td class="col-fit col-center">${percent(r.score)}</td><td class="col-fit col-actions">${r.has_html ? `<a href="${escapeHTML(r.html_url)}" target="_blank" rel="noopener noreferrer">查看报告 ↗</a>` : '<span class="muted">—</span>'}</td></tr>`)
         .join("")}</tbody></table></div></details></section>`
     : "";
 

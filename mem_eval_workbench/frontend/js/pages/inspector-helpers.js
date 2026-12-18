@@ -66,7 +66,7 @@ export function tierFull(tier) {
 
 export function diagTone(code, failed) {
   if (!failed || code === "passed") return "pass";
-  if (code && (code.includes("write") || code.includes("extract") || code.includes("error"))) return "fail";
+  if (code && (code.includes("write") || code.includes("extract") || code.includes("error") || code.includes("blocked"))) return "fail";
   return "warn";
 }
 
