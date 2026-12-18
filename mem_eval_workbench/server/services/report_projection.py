@@ -13,7 +13,11 @@ from pydantic import TypeAdapter, ValidationError
 from typing_extensions import TypedDict
 
 from mem_eval.common.repo_url import short_repo_label
-from mem_eval_workbench.reporting.migrations import is_report_official_main, is_smoke_run
+from mem_eval_workbench.reporting.migrations import (
+    effective_mean_score_percent,
+    is_report_official_main,
+    is_smoke_run,
+)
 from mem_eval_workbench.reporting.report_io import safe_read_json
 
 
@@ -93,7 +97,7 @@ def extract_report_fields(
     selection_key = str((sel or {}).get("selection_key") or "")
     planned = acc.get("planned_questions") if isinstance(acc, Mapping) else None
     succeeded = acc.get("succeeded_questions") if isinstance(acc, Mapping) else None
-    score = acc.get("overall_mean_score_percent") if isinstance(acc, Mapping) else None
+    score = effective_mean_score_percent(acc) if isinstance(acc, Mapping) else None
     sec6 = (
         (report.get("6_cache_hit_rate_stats") or report.get("6_cache_and_transport_summary"))
         if isinstance(report, Mapping)
@@ -270,4 +274,4 @@ def task_report_summary(folder: Path) -> tuple[Any, int, int] | None:
         return None
     if planned <= 0 or not 0 <= completed <= planned:
         return None
-    return acc.get("overall_mean_score_percent"), planned, completed
+    return effective_mean_score_percent(acc), planned, completed

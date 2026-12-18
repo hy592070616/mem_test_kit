@@ -11,6 +11,8 @@ from typing import Any
 from mem_eval.metrics.failure_diagnosis import failure_label
 from mem_eval_workbench.reporting.formatters import is_finite_number
 from mem_eval_workbench.reporting.migrations import (
+    effective_mean_score_percent,
+    is_report_complete,
     normalize_daily_report,
     validate_daily_report_sections,
 )
@@ -76,14 +78,8 @@ def extract_run_meta(json_path: Path, doc: Mapping[str, Any]) -> dict[str, Any]:
     ec = s6["embedding_cache"] if isinstance(s6.get("embedding_cache"), Mapping) else {}
     sel = s1["selection"] if isinstance(s1.get("selection"), Mapping) else {}
     planned, succeeded = acc.get("planned_questions"), acc.get("succeeded_questions")
-    is_complete = (
-        isinstance(planned, int)
-        and isinstance(succeeded, int)
-        and not isinstance(planned, bool)
-        and not isinstance(succeeded, bool)
-        and planned > 0
-        and succeeded == planned
-    )
+    is_complete = is_report_complete(acc, s1)
+    headline_score_pct = effective_mean_score_percent(acc)
     subj_name = str(s1.get("subject_name") or s1.get("subject_id") or "")
     cfg_group = str(s2.get("config_group") or "")
     return {
@@ -104,7 +100,7 @@ def extract_run_meta(json_path: Path, doc: Mapping[str, Any]) -> dict[str, Any]:
         "planned_questions": planned,
         "succeeded_questions": succeeded,
         "is_complete": is_complete,
-        "overall_mean_score_percent": acc.get("overall_mean_score_percent"),
+        "overall_mean_score_percent": headline_score_pct,
         "binary_accuracy_percent": acc.get("binary_accuracy_percent"),
         "total_wall_seconds": s1.get("total_wall_seconds"),
         "llm_total_tokens": all_llm.get("total_tokens"),

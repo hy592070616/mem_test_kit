@@ -34,7 +34,10 @@ from mem_eval_workbench.reporting.formatters import (
     tok_logical_val,
 )
 from mem_eval_workbench.reporting.markdown_sections import render_s4_s5_s6_md
-from mem_eval_workbench.reporting.migrations import normalize_daily_report
+from mem_eval_workbench.reporting.migrations import (
+    effective_mean_score_percent,
+    normalize_daily_report,
+)
 from mem_eval_workbench.reporting.report_collectors import mcp_report_rows
 
 
@@ -367,7 +370,7 @@ def _render_s3_md(s3: Mapping[str, Any], s4: Mapping[str, Any], s5: Mapping[str,
                         [
                             f"Top {r['top_k']}",
                             f"{r['succeeded_questions']}/{r['planned_questions']}",
-                            fmt_pct(r["overall_mean_score_percent"]),
+                            fmt_pct(effective_mean_score_percent(r)),
                             f"{r['binary_correct']}/{r['binary_total']} "
                             f"({fmt_pct(r['binary_accuracy_percent'])})",
                             fmt_num(r["continuous_mean_score"], digits=4),
