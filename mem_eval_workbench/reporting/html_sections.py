@@ -20,6 +20,7 @@ from mem_eval_workbench.reporting.formatters import (
     fmt_toggle,
 )
 from mem_eval_workbench.reporting.html_questions import diagnosis_badge_html
+from mem_eval_workbench.reporting.migrations import effective_mean_score_percent
 from mem_eval_workbench.reporting.report_collectors import mcp_report_rows
 from mem_eval_workbench.reporting.theme import render_stacked_bar_html
 
@@ -113,14 +114,29 @@ def render_kpi_cards_html(report: Mapping[str, Any]) -> str:
             f"单题查询均值 {fmt_num(as_dict(dur_sum.get('query_total')).get('mean'), digits=2)} 秒"
         )
 
+    headline_score = effective_mean_score_percent(acc)
+    failed_cnt = int(acc.get("failed_questions") or 0)
+    blocked_cnt = int(acc.get("blocked_questions") or 0)
+    if acc["succeeded_questions"] < acc["planned_questions"]:
+        score_sub = (
+            f"已评题 {fmt_pct(acc['overall_mean_score_percent'])} · "
+            f"完成 {acc['succeeded_questions']}/{acc['planned_questions']}"
+        )
+        if failed_cnt or blocked_cnt:
+            score_sub += f"（失败 {failed_cnt} · 阻塞 {blocked_cnt}）"
+    else:
+        score_sub = (
+            f"对错题 {acc['binary_correct']}/{acc['binary_total']} · "
+            f"完成 {acc['succeeded_questions']}/{acc['planned_questions']}"
+        )
+
     cards = [
         ("测试对象", s1["subject_name"], subj_sub),
         ("配置组", ConfigGroupLink(config_display_name(s2)), f"主评 Top {s2['primary_cutoff']}"),
         (
             "总正确率（均分）",
-            fmt_pct(acc["overall_mean_score_percent"]),
-            f"对错题 {acc['binary_correct']}/{acc['binary_total']} · "
-            f"完成 {acc['succeeded_questions']}/{acc['planned_questions']}",
+            fmt_pct(headline_score),
+            score_sub,
         ),
         (
             "LLM 实际消耗 Token",
@@ -264,7 +280,7 @@ def render_section3_summary_html(s3: Mapping[str, Any]) -> tuple[str, str, str, 
                 [
                     f"Top {r['top_k']}",
                     f"{r['succeeded_questions']}/{r['planned_questions']}",
-                    fmt_pct(r["overall_mean_score_percent"]),
+                    fmt_pct(effective_mean_score_percent(r)),
                     f"{r['binary_correct']}/{r['binary_total']}（{fmt_pct(r['binary_accuracy_percent'])}）",
                     fmt_num(r["continuous_mean_score"], digits=4),
                 ]

@@ -8,10 +8,11 @@ canonical representation.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeGuard
 from urllib.parse import urlsplit
 
 DAILY_REPORT_SCHEMA_VERSION = 1
@@ -32,6 +33,72 @@ _REQUIRED_REPORT_SECTIONS = (
     "6_cache_hit_rate_stats",
 )
 _SMOKE_TOKENS = ("smoke", "mini", "console-one", "one-", "targeted", "custom")
+_COMPLETE_COMPLETION_REASONS = frozenset({"", "completed", "completed_with_case_failures"})
+
+
+def _is_strict_nonneg_int(value: Any) -> TypeGuard[int]:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _is_finite_number(value: Any) -> TypeGuard[int | float]:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def is_report_complete(
+    acc: Mapping[str, Any],
+    subject_section: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return True when a report completed its full planned scope (fail-closed)."""
+    if not isinstance(acc, Mapping):
+        return False
+    planned = acc.get("planned_questions")
+    succeeded = acc.get("succeeded_questions")
+    if not (_is_strict_nonneg_int(planned) and _is_strict_nonneg_int(succeeded)):
+        return False
+    if not 0 < succeeded <= planned:
+        return False
+    reason = ""
+    if isinstance(subject_section, Mapping):
+        reason = str(subject_section.get("completion_reason") or "").strip().lower()
+    if reason not in _COMPLETE_COMPLETION_REASONS:
+        return False
+    if succeeded == planned:
+        return True
+    if reason != "completed_with_case_failures":
+        return False
+    failed = acc.get("failed_questions")
+    blocked = acc.get("blocked_questions")
+    if not (_is_strict_nonneg_int(failed) and _is_strict_nonneg_int(blocked)):
+        return False
+    return succeeded + failed + blocked == planned
+
+
+def effective_mean_score_percent(acc: Mapping[str, Any]) -> float | None:
+    """Return all-planned-questions headline score (failed/blocked questions count as 0)."""
+    if not isinstance(acc, Mapping):
+        return None
+    planned = acc.get("planned_questions")
+    succeeded = acc.get("succeeded_questions")
+    planned_pct = acc.get("overall_mean_score_planned_percent")
+    succeeded_pct = acc.get("overall_mean_score_percent")
+    if _is_strict_nonneg_int(planned) and _is_strict_nonneg_int(succeeded) and planned > 0:
+        if succeeded > planned:
+            return None
+        if not _is_finite_number(succeeded_pct) and succeeded == 0:
+            return None
+        if not _is_finite_number(succeeded_pct) and acc.get("overall_mean_score") is None:
+            return None
+        if succeeded < planned:
+            if _is_finite_number(planned_pct):
+                return round(float(planned_pct), 2)
+            if _is_finite_number(succeeded_pct):
+                return round(float(succeeded_pct) * (succeeded / planned), 2)
+            return None
+    if _is_finite_number(planned_pct):
+        return round(float(planned_pct), 2)
+    if _is_finite_number(succeeded_pct):
+        return round(float(succeeded_pct), 2)
+    return None
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -283,6 +350,8 @@ __all__ = [
     "DAILY_TREND_SCHEMA_VERSION",
     "OFFICIAL_SUT_BRANCH",
     "OFFICIAL_SUT_REPO_SLUG",
+    "effective_mean_score_percent",
+    "is_report_complete",
     "is_report_official_main",
     "is_smoke_run",
     "normalize_daily_report",

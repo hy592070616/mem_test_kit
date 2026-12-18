@@ -11,7 +11,12 @@ from typing import Any
 
 from mem_eval.common.repo_url import short_repo_label
 from mem_eval_workbench.daily.routine_origin import PLAN_WEEKLY, batch_kind, batch_origin
-from mem_eval_workbench.reporting.migrations import is_report_official_main, is_smoke_run
+from mem_eval_workbench.reporting.migrations import (
+    effective_mean_score_percent,
+    is_report_complete,
+    is_report_official_main,
+    is_smoke_run,
+)
 from mem_eval_workbench.reporting.trend import build_period_trend
 from mem_eval_workbench.reporting.trend_order import config_sort_key
 from mem_eval_workbench.server.services import daily_live, daily_live_cache, report_projection
@@ -87,7 +92,8 @@ def _parse_report_entry(
         "commit": str(s1.get("commit") or "")[:12],
         "selection_key": selection_key,
         "cutoff": s2.get("primary_cutoff") or s3.get("primary_cutoff"),
-        "score": acc.get("overall_mean_score_percent"),
+        "score": effective_mean_score_percent(acc),
+        "is_complete": is_report_complete(acc, s1),
         "succeeded": acc.get("succeeded_questions"),
         "planned": planned,
         "ret_p50_ms": ((lp.get("retrieval") or {}).get("net_ms") or {}).get("p50"),
@@ -255,8 +261,13 @@ def match_daily_baseline(
 
     def _is_exact_match(run: Mapping[str, Any]) -> bool:
         same_sel = bool(task_sel) and run.get("selection_key") == task_sel
-        complete = run.get("succeeded") == run.get("planned")
-        return run.get("subject_id") == task_subject and same_sel and _same_cut(run) and complete
+        complete = (
+            bool(run["is_complete"])
+            if "is_complete" in run
+            else run.get("succeeded") == run.get("planned")
+        )
+        same_subj_cut = run.get("subject_id") == task_subject and _same_cut(run)
+        return same_subj_cut and same_sel and complete
 
     def _is_subject_match(run: Mapping[str, Any]) -> bool:
         return run.get("subject_id") == task_subject and _same_cut(run)

@@ -14,7 +14,10 @@ from mem_eval_workbench.reporting.competitor_collector import collect_competitor
 from mem_eval_workbench.reporting.config_view import CONFIG_FILENAME, render_report_config
 from mem_eval_workbench.reporting.html import render_daily_report_html
 from mem_eval_workbench.reporting.markdown import render_daily_report_markdown
-from mem_eval_workbench.reporting.migrations import DAILY_REPORT_SCHEMA_VERSION
+from mem_eval_workbench.reporting.migrations import (
+    DAILY_REPORT_SCHEMA_VERSION,
+    effective_mean_score_percent,
+)
 from mem_eval_workbench.reporting.report_collectors import (
     collect_agent_memory_run,
     detect_subject_type,
@@ -120,7 +123,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             {
                 "subject": report["1_test_subject"]["subject_name"],
                 "config_group": report["2_config_group"]["config_group"],
-                "overall_mean_score_percent": acc["overall_mean_score_percent"],
+                "overall_mean_score_percent": effective_mean_score_percent(acc),
                 "binary_accuracy_percent": acc["binary_accuracy_percent"],
                 "llm_cache_hit_rate_percent": report["6_cache_hit_rate_stats"]["llm_cache"][
                     "hit_rate_percent"

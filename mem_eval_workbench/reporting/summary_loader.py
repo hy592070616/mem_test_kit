@@ -15,10 +15,11 @@ from typing import Any
 from mem_eval.common.timefmt import SHANGHAI_TZ
 from mem_eval_workbench.reporting.formatters import (
     as_dict,
-    is_strict_int,
     is_strict_number,
 )
 from mem_eval_workbench.reporting.migrations import (
+    effective_mean_score_percent,
+    is_report_complete,
     is_report_official_main,
     is_smoke_run,
     validate_daily_report_sections,
@@ -73,13 +74,12 @@ def normalize_selection_key(s1: Mapping[str, Any]) -> str:
     return text or "unknown"
 
 
-def is_complete_acc(acc: Mapping[str, Any]) -> bool:
-    """Return True when planned > 0 and succeeded == planned."""
-    planned = acc.get("planned_questions")
-    succeeded = acc.get("succeeded_questions")
-    return (
-        is_strict_int(planned) and is_strict_int(succeeded) and planned > 0 and succeeded == planned
-    )
+def is_complete_acc(
+    acc: Mapping[str, Any],
+    subject_section: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return True when a report completed its full planned scope."""
+    return is_report_complete(acc, subject_section)
 
 
 def scores_equal(a: float | None, b: float | None) -> bool:
@@ -113,8 +113,8 @@ def _extract_prev_score_candidate(
         acc = s3["overall_accuracy"] if isinstance(s3, dict) else None
         if not isinstance(s1, dict) or not isinstance(s2, dict) or not isinstance(acc, dict):
             return None
-        score = acc.get("overall_mean_score_percent")
-        if not (is_complete_acc(acc) and is_strict_number(score)):
+        score = effective_mean_score_percent(acc)
+        if not (is_complete_acc(acc, s1) and is_strict_number(score)):
             return None
         if not is_report_official_main(s1):
             return None
@@ -214,7 +214,7 @@ def read_subject_report(child: Path, rel: str) -> LoadedSubjectReport:
         report_md=f"{rel}/{REPORT_MD_NAME}" if (child / REPORT_MD_NAME).is_file() else None,
         report_html=f"{rel}/{REPORT_HTML_NAME}" if (child / REPORT_HTML_NAME).is_file() else None,
         sort_ts=sort_ts,
-        is_complete=is_complete_acc(s3["overall_accuracy"]),
+        is_complete=is_complete_acc(s3["overall_accuracy"], s1),
     )
 
 
@@ -293,7 +293,7 @@ def _historical_row(r: LoadedSubjectReport, reason: str) -> dict[str, Any]:
         "is_complete": r.is_complete,
         "planned_questions": acc.get("planned_questions"),
         "succeeded_questions": acc.get("succeeded_questions"),
-        "overall_mean_score_percent": acc.get("overall_mean_score_percent"),
+        "overall_mean_score_percent": effective_mean_score_percent(acc),
         "llm_total_tokens": as_dict(s4.get("all_llm")).get("total_tokens"),
         "total_wall_seconds": s1.get("total_wall_seconds"),
         "archive_reason": reason,
