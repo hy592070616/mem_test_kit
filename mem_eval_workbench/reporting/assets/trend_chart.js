@@ -100,7 +100,7 @@ const trendChart = (() => {
   }
 
   function fitLabel(el, max, suffix = '') {
-    if (el.getComputedTextLength() <= max) return;
+    if (max <= 0 || el.getComputedTextLength() <= max) return;
     const name = el.textContent.slice(0, el.textContent.length - suffix.length);
     let low = 0, high = name.length;
     while (low < high) {
@@ -114,15 +114,21 @@ const trendChart = (() => {
 
   function bindChart(wrap, right) {
     const svg = wrap.querySelector('svg.trend-svg');
-    svg.querySelectorAll('.trend-end-label text').forEach(el => {
-      const split = el.textContent.lastIndexOf('  ');
-      const centered = el.getAttribute('text-anchor') === 'middle';
-      if (split >= 0) fitLabel(el, right - (centered ? 6 : 30), el.textContent.slice(split));
-      else if (centered && el.getComputedTextLength() > right - 4) {
-        el.setAttribute('textLength', Math.max(1, right - 4));
-        el.setAttribute('lengthAdjust', 'spacingAndGlyphs');
-      }
-    });
+    const fitAll = () => {
+      svg.querySelectorAll('.trend-end-label text').forEach(el => {
+        const split = el.textContent.lastIndexOf('  ');
+        const centered = el.getAttribute('text-anchor') === 'middle';
+        if (split >= 0) fitLabel(el, right - (centered ? 8 : 36), el.textContent.slice(split));
+        else if (centered && el.getComputedTextLength() > right - 6) {
+          el.setAttribute('textLength', Math.max(1, right - 6));
+          el.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+        }
+      });
+    };
+    fitAll();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(fitAll).catch(() => {});
+    }
     svg.querySelectorAll('.trend-series').forEach(el => {
       el.onmouseenter = () => highlight(wrap, el.dataset.series);
       el.onmouseleave = () => highlight(wrap, null);

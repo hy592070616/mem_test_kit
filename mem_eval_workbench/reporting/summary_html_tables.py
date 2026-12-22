@@ -88,9 +88,12 @@ def _outcome_badge_html(raw_res: str, raw_status: str, raw_score: Any) -> str:
         return '<span class="badge down">错</span>'
     if raw_res in {"—", ""}:
         return "—"
-    if raw_res.startswith("未完成(") or (raw_status and raw_status != "succeeded"):
+    if raw_res.startswith(("不通过(", "未完成(")) or (raw_status and raw_status != "succeeded"):
         is_fail = (
-            raw_status in {"failed", "blocked"} or "(failed)" in raw_res or "(blocked)" in raw_res
+            raw_status in {"failed", "blocked"}
+            or raw_res.startswith("不通过(")
+            or "(failed)" in raw_res
+            or "(blocked)" in raw_res
         )
         return f'<span class="badge {"down" if is_fail else "warn"}">{escape(raw_res)}</span>'
     num: float | None = None
@@ -121,7 +124,13 @@ def cell_result_with_diag_html(cell: Mapping[str, Any]) -> str:
     diag = as_dict(cell.get("diagnosis"))
     code, lbl = str(diag.get("code") or ""), str(diag.get("label") or "")
     if code and code != "passed" and lbl:
-        cls = "down" if code in {"runtime_error", "extraction_loss", "retrieval_miss"} else "warn"
+        fail_codes = {
+            "content_policy_blocked",
+            "runtime_error",
+            "extraction_loss",
+            "retrieval_miss",
+        }
+        cls = "down" if code in fail_codes else "warn"
         return (
             f'<span class="cell-outcome">{res_html}'
             f'<span class="badge {cls}">{escape(lbl)}</span></span>'

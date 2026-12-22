@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import socket
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict
 from pathlib import Path
 from time import perf_counter
@@ -15,14 +15,18 @@ from urllib.parse import urlsplit
 import httpx
 
 from mem_eval.sut.explorer_backends import BackendError, BackendViews
-from mem_eval_workbench.server.services import daily_live
+from mem_eval_workbench.server.services import daily_live, task_store
+from mem_eval_workbench.server.services import explorer_daily as ed
+from mem_eval_workbench.server.services import explorer_export as ee
 from mem_eval_workbench.server.services import explorer_queries as eq
+from mem_eval_workbench.server.services import explorer_writes as ew
+from mem_eval_workbench.server.services.explorer_builds import resolve_run_dir
 
 TASK_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 READS = frozenset(
-    {"list", "get", "search", "questions", "redis", "elasticsearch", "milvus", "backends"}
+    {"list", "get", "search", "questions", "writes", "redis", "elasticsearch", "milvus", "backends"}
 )
-MCP_READS = READS - {"questions"}
+MCP_READS = READS - {"questions", "writes"}
 
 
 def _tcp_listening(uri: str) -> bool:
@@ -46,9 +50,10 @@ def _live_completed(task: Mapping[str, Any], folder: Path) -> Any:
     return int(query_eval.get("succeeded") or 0) if query_eval else task.get("completed")
 
 
-def task_catalog(root: Path) -> list[dict[str, Any]]:
-    """Return all non-draft Agent Memory tasks visible in the Explorer."""
+def task_catalog(root: Path, *, daily_reports: Path | None = None) -> list[dict[str, Any]]:
+    """Return all non-draft Agent Memory tasks and daily/weekly runs visible in Explorer."""
     rows: list[dict[str, Any]] = []
+    existing_daily: set[tuple[str, str]] = set()
     for path in Path(root).glob("*/task.json"):
         if not TASK_ID_RE.fullmatch(path.parent.name):
             continue
@@ -61,6 +66,13 @@ def task_catalog(root: Path) -> list[dict[str, Any]]:
         cfg = task.get("config") or {}
         if cfg.get("subject_id", "agent_memory") != "agent_memory" or task.get("status") == "draft":
             continue
+        batch_id = str(task.get("daily_batch_id") or "")
+        if batch_id:
+            target_key = str(task.get("daily_target_id") or "").strip()
+            if not target_key and task.get("daily_run_dir"):
+                target_key = Path(str(task["daily_run_dir"])).name
+            if target_key:
+                existing_daily.add((batch_id, target_key))
         resolved_src = (
             task["sut_source_resolved"] if isinstance(task.get("sut_source_resolved"), dict) else {}
         )
@@ -72,7 +84,7 @@ def task_catalog(root: Path) -> list[dict[str, Any]]:
                 "created": task.get("created", ""),
                 "started": task.get("started") or "",
                 "status": task.get("status", ""),
-                "daily_batch_id": str(task.get("daily_batch_id") or ""),
+                "daily_batch_id": batch_id,
                 "trigger_source": str(task.get("trigger_source") or ""),
                 "routine_plan": str(task.get("routine_plan") or ""),
                 "trigger": str(task.get("trigger") or ""),
@@ -91,11 +103,27 @@ def task_catalog(root: Path) -> list[dict[str, Any]]:
                 "score": task.get("score"),
             }
         )
+    rows.extend(ed.daily_catalog_rows(daily_reports, existing_keys=existing_daily))
     return sorted(rows, key=lambda item: (item["created"], item["id"]), reverse=True)
 
 
-def resolve_report_task(root: Path, *, date: str, run_name: str) -> str | None:
-    """Resolve a console task ID matching a daily report ``<date>/<run_name>``."""
+def resolve_task_folder(root: Path, daily_reports: Path | None, task_id: str) -> Path:
+    """Resolve an Explorer task ID to a console-task dir or a daily/weekly report target dir."""
+    if not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id):
+        raise FileNotFoundError("任务不存在")
+    try:
+        return task_store.task_dir(root, task_id)
+    except FileNotFoundError:
+        daily_folder = ed.resolve_daily_folder(daily_reports, task_id)
+        if daily_folder is not None:
+            return daily_folder
+        raise
+
+
+def resolve_report_task(
+    root: Path, *, date: str, run_name: str, daily_reports: Path | None = None
+) -> str | None:
+    """Resolve an Explorer task ID matching a daily report ``<date>/<run_name>``."""
     if not date or not run_name:
         return None
     rel_suffix = f"{date}/{run_name}"
@@ -119,24 +147,29 @@ def resolve_report_task(root: Path, *, date: str, run_name: str) -> str | None:
         by_batch = batch == date and target_id == run_name
         if direct or by_batch:
             candidates.append((str(task.get("created") or ""), str(task["id"])))
-    if not candidates:
-        return None
-    candidates.sort(reverse=True)
-    return candidates[0][1]
+    if candidates:
+        candidates.sort(reverse=True)
+        return candidates[0][1]
+    return ed.resolve_daily_report_id(daily_reports, date=date, run_name=run_name)
 
 
 def _describe_backends(folder: Path, allocation: Any, backend: BackendViews) -> dict[str, Any]:
     info = backend.describe()
     backend_mode = "external"
     is_ephemeral = False
-    try:
-        t_doc = json.loads((Path(folder) / "task.json").read_text(encoding="utf-8"))
-        backend_mode = str((t_doc.get("config") or {}).get("backend_mode") or "external")
-        is_ephemeral = (
-            bool(t_doc.get("ephemeral_backend_destroyed")) or backend_mode == "ephemeral-docker"
-        )
-    except (OSError, ValueError):
-        pass
+    task_json = Path(folder) / "task.json"
+    if task_json.is_file():
+        try:
+            t_doc = json.loads(task_json.read_text(encoding="utf-8"))
+            backend_mode = str((t_doc.get("config") or {}).get("backend_mode") or "external")
+            is_ephemeral = (
+                bool(t_doc.get("ephemeral_backend_destroyed")) or backend_mode == "ephemeral-docker"
+            )
+        except (OSError, ValueError):
+            pass
+    else:
+        backend_mode = "ephemeral-docker"
+        is_ephemeral = True
     probes = (
         ("redis", getattr(getattr(allocation, "redis", None), "url_identity", "")),
         (
@@ -194,13 +227,15 @@ def _search_task_backend(
 def _read_snapshot_operation(
     folder: Path,
     path: Path,
-    meta: tuple[str, dict[str, Any]],
+    meta: tuple[str, dict[str, Any], Mapping[str, Any]],
     operation: str,
     fields: dict[str, Any],
 ) -> dict[str, Any]:
-    history_id, scope = meta
+    history_id, scope, build_doc = meta
     if fields.pop("scope", None) != scope:
         raise ValueError("所选范围与任务快照不一致")
+    if operation == "writes":
+        return ew.writes_list(folder, path, scope, fields, build_doc=build_doc)
     p_stat = path.stat()
     all_units = eq.cached_persisted_units(str(path), p_stat.st_mtime_ns, p_stat.st_size)
     units = [u for u in all_units if u.get("scope") == scope]
@@ -228,10 +263,10 @@ def task_read(
     path = eq.build_dir(folder) / f"{store}.json"
     if not path.is_file():
         raise FileNotFoundError("未找到历史构建快照")
-    history_id, _, allocation = eq.read_build_metadata(path)
+    history_id, build_doc, allocation = eq.read_build_metadata(path)
     if allocation is None:
         raise FileNotFoundError("此历史尚无存储分配")
-    run_meta = json.loads((Path(folder) / "run" / "mini8-run.json").read_text(encoding="utf-8"))
+    run_meta = json.loads((resolve_run_dir(folder) / "mini8-run.json").read_text(encoding="utf-8"))
     if allocation.run_id != run_meta["run_id"]:
         raise ValueError("存储分配与所选任务不一致")
     fields = dict(payload)
@@ -247,7 +282,7 @@ def task_read(
         return getattr(backend, operation)(fields)
     if operation == "search":
         return _search_task_backend(backend, scope, fields)
-    return _read_snapshot_operation(folder, path, (history_id, scope), operation, fields)
+    return _read_snapshot_operation(folder, path, (history_id, scope, build_doc), operation, fields)
 
 
 def mcp_read(
@@ -276,6 +311,29 @@ def mcp_read(
         raise BackendError("无法读取本机 MCP Explorer") from exc
 
 
+def export_task_stream(
+    root: Path,
+    daily_reports: Path | None,
+    task_id: str,
+    *,
+    store_id: str | None = None,
+    include_observer: bool = False,
+) -> tuple[str, Iterator[bytes]]:
+    """Resolve task metadata and build a streaming JSON export for a task or one sample."""
+    folder = resolve_task_folder(root, daily_reports, task_id)
+    meta = next(
+        (row for row in task_catalog(root, daily_reports=daily_reports) if row["id"] == task_id),
+        {"id": task_id, "name": folder.name},
+    )
+    return ee.build_export_stream(
+        folder,
+        task_id,
+        meta,
+        store_id=store_id,
+        include_observer=include_observer,
+    )
+
+
 store_catalog = eq.store_catalog
 task_questions_catalog = eq.task_questions_catalog
 log_page = eq.log_page
@@ -283,9 +341,11 @@ log_page = eq.log_page
 __all__ = [
     "MCP_READS",
     "READS",
+    "export_task_stream",
     "log_page",
     "mcp_read",
     "resolve_report_task",
+    "resolve_task_folder",
     "store_catalog",
     "task_catalog",
     "task_questions_catalog",

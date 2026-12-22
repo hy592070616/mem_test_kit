@@ -18,6 +18,10 @@
   align-items: flex-start;
   gap: 8px;
 }
+.tree-suite-entry > div,
+.tree-child-entry > div {
+  min-width: 0;
+}
 .tree-toggle {
   min-height: 24px;
   width: 24px;

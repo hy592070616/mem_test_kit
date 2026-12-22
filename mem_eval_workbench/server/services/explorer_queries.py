@@ -13,8 +13,10 @@ from mem_eval_workbench.server.services.explorer_builds import (
     HASH_RE,
     build_dir,
     cached_persisted_units,
+    full_retrieved_contexts,
     read_build_metadata,
     read_build_summary,
+    resolve_run_dir,
 )
 from mem_eval_workbench.server.services.explorer_live import (
     canonical_dir,
@@ -26,6 +28,19 @@ from mem_eval_workbench.server.services.explorer_live import (
 LOG_BYTES = 64 * 1024
 _PAGE_DEFAULT = 20
 _PAGE_MAX = 100
+
+
+def _resolve_log_path(folder: Path) -> Path | None:
+    base = Path(folder)
+    exec_log = base / "execution.log"
+    if exec_log.is_file():
+        return exec_log
+    if not (base / "task.json").is_file():
+        trigger_log = base.parent / "daily-trigger.log"
+        if trigger_log.is_file():
+            return trigger_log
+    return None
+
 
 DATASET_LABELS: dict[str, str] = {
     "locomo": "LoCoMo",
@@ -92,7 +107,7 @@ def task_question_rows(
     folder: Path,
 ) -> tuple[tuple[dict[str, Any], ...], dict[str, tuple[dict[str, Any], ...]]]:
     """Return question rows from the final report, or live query results while it is absent."""
-    report_path = Path(folder) / "run" / "daily_eval_report.json"
+    report_path = resolve_run_dir(folder) / "daily_eval_report.json"
     try:
         st = report_path.stat()
     except OSError:
@@ -165,7 +180,7 @@ def store_catalog(folder: Path, *, history: str | None = None) -> dict[str, Any]
     stores = _build_store_entries(folder, by_history, history_filter=history)
     return {
         "stores": stores,
-        "has_logs": (Path(folder) / "execution.log").is_file(),
+        "has_logs": _resolve_log_path(folder) is not None,
     }
 
 
@@ -245,7 +260,7 @@ def _cached_task_questions_catalog(
     store_by_hid = {s["history_id"]: s for s in stores}
     items = [_compact_question_item(row, store_by_hid) for row in all_rows]
     datasets = _summarize_datasets(items, stores)
-    has_report = (folder / "run" / "daily_eval_report.json").is_file()
+    has_report = (resolve_run_dir(folder) / "daily_eval_report.json").is_file()
     return {
         "has_report": has_report,
         "has_report_html": has_html,
@@ -261,7 +276,8 @@ def _cached_task_questions_catalog(
 def task_questions_catalog(folder: Path) -> dict[str, Any]:
     """Return compact task-wide stores, question index, and dataset counts for the Inspector UI."""
     root = Path(folder).resolve()
-    report_path = root / "run" / "daily_eval_report.json"
+    run_root = resolve_run_dir(root)
+    report_path = run_root / "daily_eval_report.json"
     try:
         rst = report_path.stat()
         report_sig: tuple[int, int] | None = (rst.st_mtime_ns, rst.st_size)
@@ -274,12 +290,12 @@ def task_questions_catalog(folder: Path) -> dict[str, Any]:
     except OSError:
         build_sig = None
     live_sig = None if report_sig else dir_signature(canonical_dir(root, "query-results"))
-    has_html = (root / "run" / "daily_eval_report.html").is_file()
+    has_html = (run_root / "daily_eval_report.html").is_file()
     return _cached_task_questions_catalog(str(root), report_sig, build_sig, live_sig, has_html)
 
 
 def _unit_search_blob(unit: Mapping[str, Any]) -> str:
-    parts = [
+    parts: list[str] = [
         str(unit.get("id") or ""),
         str(unit.get("content") or ""),
         str(unit.get("l0_abstract") or ""),
@@ -287,13 +303,47 @@ def _unit_search_blob(unit: Mapping[str, Any]) -> str:
         str(unit.get("tier") or ""),
         " ".join(str(tag) for tag in (unit.get("tags") or ())),
     ]
+    layers = unit.get("layers")
+    if isinstance(layers, Mapping):
+        for val in layers.values():
+            if val:
+                parts.append(str(val))
+    segments = unit.get("segments")
+    if isinstance(segments, list):
+        for seg in segments:
+            if isinstance(seg, Mapping) and seg.get("content"):
+                parts.append(str(seg["content"]))
+            elif isinstance(seg, str) and seg:
+                parts.append(seg)
+    temporal = unit.get("temporal")
+    if isinstance(temporal, Mapping):
+        for val in temporal.values():
+            if val:
+                parts.append(str(val))
     return " ".join(parts).casefold()
+
+
+def _extract_tier_filter(payload: Mapping[str, Any]) -> str:
+    direct = str(payload.get("tier") or "").strip()
+    if direct:
+        return direct
+    raw_filters = payload.get("filters")
+    items = raw_filters if isinstance(raw_filters, list) else ([raw_filters] if raw_filters else [])
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        op = str(item.get("op") or "eq").strip().lower()
+        if str(item.get("field") or "").strip() == "tier" and op == "eq":
+            val = str(item.get("value") or "").strip()
+            if val:
+                return val
+    return ""
 
 
 def record_list(units: list[dict[str, Any]], payload: Mapping[str, Any]) -> dict[str, Any]:
     """Filter and paginate offline memory units with per-tier counts."""
-    tier = str(payload.get("tier") or "").strip()
-    query = str(payload.get("query") or "").strip().casefold()
+    tier = _extract_tier_filter(payload)
+    tokens = str(payload.get("query") or "").strip().casefold().split()
     limit = payload.get("limit", _PAGE_DEFAULT)
     offset = payload.get("offset", 0)
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= _PAGE_MAX:
@@ -308,17 +358,47 @@ def record_list(units: list[dict[str, Any]], payload: Mapping[str, Any]) -> dict
     filtered = units
     if tier:
         filtered = [u for u in filtered if str(u.get("tier") or "") == tier]
-    if query:
-        filtered = [u for u in filtered if query in _unit_search_blob(u)]
+    if tokens:
+        filtered = [u for u in filtered if all(tok in _unit_search_blob(u) for tok in tokens)]
     total = len(filtered)
     page = filtered[offset : offset + limit]
     return {
         "total": total,
+        "count": total,
+        "total_count": len(units),
         "offset": offset,
         "limit": limit,
         "items": page,
         "tier_counts": tier_counts,
     }
+
+
+def _annotate_evidence_check(
+    raw_check: Any, unit_ids: set[str] | frozenset[str]
+) -> dict[str, Any] | None:
+    if not isinstance(raw_check, Mapping):
+        return None
+    gold_items = raw_check.get("gold_items")
+    if not isinstance(gold_items, list):
+        return dict(raw_check)
+    enriched_items: list[Any] = []
+    for gi in gold_items:
+        if not isinstance(gi, Mapping):
+            enriched_items.append(gi)
+            continue
+        raw_snips = gi.get("persisted_snippets")
+        if not isinstance(raw_snips, list):
+            enriched_items.append(dict(gi))
+            continue
+        enriched_snips: list[Any] = []
+        for snip in raw_snips:
+            if isinstance(snip, Mapping):
+                uid = str(snip.get("unit_id") or "")
+                enriched_snips.append({**snip, "exists_in_snapshot": bool(uid and uid in unit_ids)})
+            else:
+                enriched_snips.append(snip)
+        enriched_items.append({**gi, "persisted_snippets": enriched_snips})
+    return {**raw_check, "gold_items": enriched_items}
 
 
 def questions_response(
@@ -328,6 +408,7 @@ def questions_response(
     unit_count: int,
 ) -> dict[str, Any]:
     """Build per-history questions payload annotated with persisted unit availability."""
+    run_root = resolve_run_dir(folder)
     _, by_history = task_question_rows(folder)
     rows = by_history.get(history_id, ())
     items: list[dict[str, Any]] = []
@@ -336,9 +417,8 @@ def questions_response(
         passed = _question_passed(row)
         if not passed:
             failed_count += 1
-        recalled = row.get("recalled_unit_ids") or []
-        present = [uid for uid in recalled if uid in unit_ids]
-        ctxs = row.get("retrieved_contexts")
+        full_ctxs = full_retrieved_contexts(run_root, row)
+        ctxs = full_ctxs if full_ctxs is not None else row.get("retrieved_contexts")
         enriched_ctxs = []
         if isinstance(ctxs, list):
             for ctx in ctxs:
@@ -347,17 +427,26 @@ def questions_response(
                     enriched_ctxs.append(
                         {**ctx, "exists_in_snapshot": bool(uid and uid in unit_ids)}
                     )
+        recalled = (
+            [str(c.get("unit_id") or "") for c in enriched_ctxs if c.get("unit_id")]
+            if enriched_ctxs
+            else (row.get("recalled_unit_ids") or [])
+        )
+        present = [uid for uid in recalled if uid in unit_ids]
+        ev_check = _annotate_evidence_check(row.get("evidence_check"), unit_ids)
         item = {
             **row,
             "passed": passed,
             "failed": not passed,
             "present_unit_ids": present,
         }
+        if ev_check is not None:
+            item["evidence_check"] = ev_check
         if isinstance(ctxs, list):
             item["retrieved_contexts"] = enriched_ctxs
         items.append(item)
     return {
-        "has_report": (Path(folder) / "run" / "daily_eval_report.json").is_file(),
+        "has_report": (run_root / "daily_eval_report.json").is_file(),
         "history_id": history_id,
         "unit_count": unit_count,
         "snapshot_unit_count": unit_count,
@@ -408,7 +497,10 @@ def log_page(folder: Path, params: Mapping[str, Any]) -> dict[str, Any]:
         task_active = t_doc.get("status") in {"running", "queued"}
     except (OSError, ValueError):
         task_active = False
-    with (Path(folder) / "execution.log").open("rb") as stream:
+    log_path = _resolve_log_path(folder)
+    if log_path is None:
+        raise FileNotFoundError("暂无执行日志")
+    with log_path.open("rb") as stream:
         stat = os.fstat(stream.fileno())
         size = stat.st_size
         file_id = f"{stat.st_dev}:{stat.st_ino}"

@@ -5,7 +5,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let labelled = false;
   function fitQuestions() {
     const width = panel.clientWidth;
-    const grouped = width < 920 || (width < 1440 && table.dataset.view === 'all');
+    const hasErrCol = Boolean(table.tHead.querySelector('th.col-err'));
+    const minOverviewWidth = hasErrCol ? 1160 : 1020;
+    const grouped =
+      width < minOverviewWidth ||
+      (width < 1440 && table.dataset.view === 'all');
     if (grouped && !labelled) {
       const headings = Array.from(table.tHead.rows[0].cells, th => th.textContent.trim());
       Array.from(table.tBodies[0]?.children || []).forEach(row => {

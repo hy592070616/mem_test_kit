@@ -16,6 +16,8 @@ from mem_eval.common.timefmt import SHANGHAI_TZ
 from mem_eval_workbench.reporting.formatters import md_cell
 from mem_eval_workbench.reporting.migrations import (
     DAILY_TREND_SCHEMA_VERSION,
+    effective_mean_score_percent,
+    is_report_complete,
     is_report_official_main,
     is_smoke_run,
     normalize_daily_report,
@@ -25,10 +27,6 @@ from mem_eval_workbench.reporting.report_diagnostics import REPORT_FILENAMES
 from mem_eval_workbench.reporting.trend_order import display_rows
 
 _DATE_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T_-].*)?$")
-
-
-def _is_strict_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _batch_suite_meta(date_dir: Path) -> dict[str, Any]:
@@ -108,12 +106,8 @@ def _trend_row(root: Path, run_dir: Path, raw: Any, mtime_ns: int) -> dict[str, 
     raw_sel_key = selection.get("selection_key")
     selection_key = str(raw_sel_key).strip() if raw_sel_key not in (None, "") else ""
     planned, succeeded = acc.get("planned_questions"), acc.get("succeeded_questions")
-    is_complete = (
-        _is_strict_int(planned)
-        and _is_strict_int(succeeded)
-        and planned > 0
-        and succeeded == planned
-    )
+    is_complete = is_report_complete(acc, s1)
+    headline_score_pct = effective_mean_score_percent(acc)
     sort_ts = str(
         s1.get("started_at")
         or report.get("generated_at")
@@ -169,7 +163,10 @@ def _trend_row(root: Path, run_dir: Path, raw: Any, mtime_ns: int) -> dict[str, 
         "is_complete": is_complete,
         "planned_questions": planned,
         "succeeded_questions": succeeded,
-        "overall_mean_score_percent": acc.get("overall_mean_score_percent"),
+        "failed_questions": acc.get("failed_questions"),
+        "blocked_questions": acc.get("blocked_questions"),
+        "overall_mean_score_percent": headline_score_pct,
+        "succeeded_mean_score_percent": acc.get("overall_mean_score_percent"),
         "binary_accuracy_percent": acc.get("binary_accuracy_percent"),
         "evidence_recall_at_k_percent": diag_sum.get("evidence_recall_at_k_percent"),
         "failure_diagnosis_counts": diag_counts,

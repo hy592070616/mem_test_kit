@@ -319,7 +319,21 @@ def diagnose_question(
         )
         return evidence_check, _make_diagnosis("passed", reason), compact_contexts
     if inp.status != "succeeded" or inp.error:
-        reason = f"执行状态为 {inp.status}" + (f"：{inp.error}" if inp.error else "")
+        err_text = (inp.error or "").strip()
+        lowered_err = err_text.lower()
+        is_policy = inp.status == "blocked" and (
+            "content_policy" in lowered_err or "内容审核" in err_text or "内容安全" in err_text
+        )
+        if is_policy:
+            return (
+                evidence_check,
+                _make_diagnosis("content_policy_blocked", err_text or "上游内容安全审核拦截"),
+                compact_contexts,
+            )
+        if err_text and inp.status in {"failed", "blocked"}:
+            reason = err_text
+        else:
+            reason = f"执行状态为 {inp.status}" + (f"：{err_text}" if err_text else "")
         return evidence_check, _make_diagnosis("runtime_error", reason), compact_contexts
     if gold_total == 0:
         if answer_contains_reference(inp.model_answer, inp.reference_answers):

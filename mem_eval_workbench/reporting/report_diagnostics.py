@@ -255,6 +255,10 @@ def accumulate_latency_telemetry(bucket: dict[str, Any], raw_ev: Mapping[str, An
 
 def format_result_label(outcome: CutoffOutcome) -> str:
     """Return canonical Chinese/numeric result label for a single cutoff outcome."""
+    if outcome.status == "failed":
+        return "不通过(失败)"
+    if outcome.status == "blocked":
+        return "不通过(阻塞)"
     if outcome.status != "succeeded":
         return f"未完成({outcome.status})"
     if outcome.passed is True:

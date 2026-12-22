@@ -84,8 +84,13 @@ def result_badge_html(label: Any, *, score: Any = None, status: Any = None) -> s
     if text in {"—", ""}:
         return "—"
     raw_status = str(status or "").strip()
-    if text.startswith("未完成(") or (raw_status and raw_status != "succeeded"):
-        is_fail = raw_status in {"failed", "blocked"} or "(failed)" in text or "(blocked)" in text
+    if text.startswith(("不通过(", "未完成(")) or (raw_status and raw_status != "succeeded"):
+        is_fail = (
+            raw_status in {"failed", "blocked"}
+            or text.startswith("不通过(")
+            or "(failed)" in text
+            or "(blocked)" in text
+        )
         tone = "fail" if is_fail else "warn"
         return f'<span class="badge {tone}">{escape(text)}</span>'
     num = _coerce_score_float(score, text)
@@ -317,8 +322,10 @@ def render_question_detail_body_html(
             f"<pre class='ans' style='margin-top:6px'>{escape(raw_ans)}</pre>"
             "</details></div></div>"
         )
+    diag_tone = failure_tone(diag_code) if is_failed else "pass"
     reason_html = (
-        f'<div class="diag-reason"><strong>根因判定：</strong>{diagnosis_badge_html(diag)} '
+        f'<div class="diag-reason tone-{diag_tone}">'
+        f"<strong>根因判定：</strong>{diagnosis_badge_html(diag)} "
         f"{escape(str(diag.get('reason') or '—'))}</div>"
         if is_failed
         else ""

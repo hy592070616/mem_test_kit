@@ -4,7 +4,7 @@ import { renderDetailOrigin, resetDetail } from "./render.js";
 
 function diagBadgeClass(code, failed) {
   if (!failed || code === "passed") return "badge pass";
-  if (code && (code.includes("write") || code.includes("extract") || code.includes("error"))) return "badge fail";
+  if (code && (code.includes("write") || code.includes("extract") || code.includes("error") || code.includes("blocked"))) return "badge fail";
   return "badge warn";
 }
 

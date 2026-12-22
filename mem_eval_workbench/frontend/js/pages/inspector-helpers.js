@@ -5,6 +5,7 @@ import { percent, ROUTINE_PLAN_LABELS, routineInfo, statusLabels } from "../core
 export const SAMPLE_PAGE_SIZE = 25;
 export const QUESTION_PAGE_SIZE = 25;
 export const RECORD_PAGE_SIZE = 20;
+export const RECALLED_PAGE_SIZE = 10;
 
 export const BACKEND_NAMES = { redis: "Redis", elasticsearch: "Elasticsearch", milvus: "Milvus" };
 export const BACKEND_LABELS = {
@@ -66,7 +67,7 @@ export function tierFull(tier) {
 
 export function diagTone(code, failed) {
   if (!failed || code === "passed") return "pass";
-  if (code && (code.includes("write") || code.includes("extract") || code.includes("error"))) return "fail";
+  if (code && (code.includes("write") || code.includes("extract") || code.includes("error") || code.includes("blocked"))) return "fail";
   return "warn";
 }
 

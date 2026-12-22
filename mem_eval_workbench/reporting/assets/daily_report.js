@@ -187,7 +187,11 @@
     if (state.page < 1) state.page = 1;
     var start = ps > 0 ? (state.page - 1) * ps : 0;
     var end = ps > 0 ? start + ps : total;
-    tbody.replaceChildren(...matched.slice(start, end).map(materialize));
+    tbody.replaceChildren(...matched.slice(start, end).map(function (p, idx) {
+      var row = materialize(p);
+      row.classList.toggle('row-alt', idx % 2 === 1);
+      return row;
+    }));
     table.dispatchEvent(new Event('questionsrendered'));
     var emptyRow = directRows('empty-filter-row')[0];
     if (!emptyRow) {

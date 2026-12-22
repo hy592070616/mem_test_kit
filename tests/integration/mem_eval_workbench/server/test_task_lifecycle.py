@@ -513,3 +513,59 @@ def test_task_executor_external_ports_and_competitor_dispatch(tmp_path: Path) ->
     assert enabled_targets[0].subject_type == "competitor"
     assert enabled_targets[0].subject_id == "resurface"
     assert enabled_targets[0].system_params["adapter"] == "Resurface"
+
+
+def test_workbench_served_reports_inject_topbar_back_links(tmp_path: Path) -> None:
+    bench, sut, root, reports = (
+        tmp_path / "bench",
+        tmp_path / "sut",
+        tmp_path / "tasks",
+        tmp_path / "reports",
+    )
+    for folder in (bench, sut, root, reports):
+        folder.mkdir()
+    sample_html = (
+        '<html><head><title>R</title></head><body><div class="topbar-right">'
+        '<button type="button" id="theme-toggle" class="theme-btn">深色模式</button>'
+        "</div></body></html>"
+    )
+    batch_dir = reports / "2026-12-12_10-09-53"
+    run_dir = batch_dir / "agent_memory__baseline_top50"
+    run_dir.mkdir(parents=True)
+    (run_dir / "daily_eval_report.html").write_text(sample_html, encoding="utf-8")
+    (batch_dir / "daily-summary.html").write_text(sample_html, encoding="utf-8")
+    (reports / "daily-trend.html").write_text(sample_html, encoding="utf-8")
+
+    cfg = WorkbenchConfig(bench=bench, sut=sut, root=root, daily_reports=reports)
+    client = TestClient(create_app(cfg))
+
+    daily_rep = client.get(
+        "/daily-reports/2026-12-12_10-09-53/agent_memory__baseline_top50/daily_eval_report.html"
+    )
+    assert daily_rep.status_code == 200
+    assert 'href="/#/suite/2026-12-12_10-09-53"' in daily_rep.text
+    assert "← 返回批次详情" in daily_rep.text
+
+    summary_rep = client.get("/daily-reports/2026-12-12_10-09-53/daily-summary.html")
+    assert summary_rep.status_code == 200
+    assert 'href="/#/suite/2026-12-12_10-09-53"' in summary_rep.text
+    assert "← 返回批次详情" in summary_rep.text
+
+    trend_full = client.get("/daily-reports/daily-trend.html")
+    assert trend_full.status_code == 200
+    assert 'href="/#/daily"' in trend_full.text
+    assert "← 返回工作台" in trend_full.text
+
+    trend_embed = client.get("/daily-reports/daily-trend.html?embed=1")
+    assert trend_embed.status_code == 200
+    assert "← 返回工作台" not in trend_embed.text
+
+    t1 = client.post(
+        "/api/tasks", json={"name": "Task Back Link", "sample": ONE_SAMPLE}, headers=SAME_ORIGIN
+    ).json()["id"]
+    _seed_task_report(root / t1, score=85.0)
+    (root / t1 / "run" / "daily_eval_report.html").write_text(sample_html, encoding="utf-8")
+    task_rep = client.get(f"/reports/{t1}/daily_eval_report.html")
+    assert task_rep.status_code == 200
+    assert f'href="/#/task/{t1}"' in task_rep.text
+    assert "← 返回任务详情" in task_rep.text

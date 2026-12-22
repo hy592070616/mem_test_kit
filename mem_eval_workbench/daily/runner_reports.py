@@ -15,7 +15,11 @@ from typing import Any
 from mem_eval.common.atomic_io import atomic_write_json
 from mem_eval.common.timefmt import SHANGHAI_TZ
 from mem_eval_workbench.daily.response_transport import should_trust_env
-from mem_eval_workbench.daily.runner_index import summarize_report_for_index, write_daily_index
+from mem_eval_workbench.daily.runner_index import (
+    is_target_report_terminal_ok,
+    summarize_report_for_index,
+    write_daily_index,
+)
 from mem_eval_workbench.reporting.daily_report import generate_report_for_run
 from mem_eval_workbench.reporting.diff import (
     build_regression_webhook_payload,
@@ -219,7 +223,7 @@ def rebuild_reports_in_date_dir(
             continue
         report, _paths = generate_report_for_run(child, frozen_dir=frozen_dir)
         acc = report["3_question_results_and_accuracy"]["overall_accuracy"]
-        ok = acc["succeeded_questions"] == acc["planned_questions"] and acc["planned_questions"] > 0
+        ok = is_target_report_terminal_ok(acc, child)
         entries.append(
             summarize_report_for_index(
                 child,

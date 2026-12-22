@@ -2,6 +2,7 @@
 import { el } from "../core/dom.js";
 import {
   appendHighlighted,
+  RECALLED_PAGE_SIZE,
   RECORD_PAGE_SIZE,
   shortId,
   shortTime,
@@ -158,6 +159,10 @@ export function renderRecordsMiddleShell(ctx) {
     subRow.append(countEl);
   }
   head.append(subRow);
+  const qCount = st.sampleQuestions?.count || 0;
+  if (st.recordScopeMode === "all" && qCount > 1) {
+    head.append(el("div", `当前样本共关联 ${qCount} 道题，「全部记忆」展示该对话样本共享的落库快照。`, "mi-shared-hint"));
+  }
   listCol.append(head);
 
   const listBody = el("div", "", "mi-col-scroll");
@@ -192,12 +197,22 @@ export function renderRecordListItems(ctx) {
       : ctxs;
     if (countEl) countEl.textContent = `本题召回 ${filteredCtxs.length} / ${ctxs.length} 条`;
     listBody.replaceChildren();
-    pager.hidden = true;
     if (!filteredCtxs.length) {
+      pager.hidden = true;
       listBody.append(el("div", "当前关键词未命中本题召回列表。", "mi-empty-col"));
       return;
     }
-    for (const c of filteredCtxs) {
+    const pageKey = `${focusedQ.query_id}|${st.recordQuery}`;
+    if (st.recalledPageKey !== pageKey) {
+      st.recalledPageKey = pageKey;
+      st.recalledPage = 0;
+    }
+    const totalPages = Math.max(1, Math.ceil(filteredCtxs.length / RECALLED_PAGE_SIZE));
+    const curPage = Math.max(0, Math.min(st.recalledPage || 0, totalPages - 1));
+    st.recalledPage = curPage;
+    const start = curPage * RECALLED_PAGE_SIZE;
+    const pageItems = filteredCtxs.slice(start, start + RECALLED_PAGE_SIZE);
+    for (const c of pageItems) {
       const canOpen = Boolean(c.unit_id && c.exists_in_snapshot);
       const active = c.unit_id && c.unit_id === st.selectedRecordId;
       const card = el("button", "", "mi-rec-card is-recalled" + (active ? " is-active" : ""));
@@ -222,6 +237,21 @@ export function renderRecordListItems(ctx) {
         };
       }
       listBody.append(card);
+    }
+    pager.hidden = filteredCtxs.length <= RECALLED_PAGE_SIZE;
+    if (!pager.hidden) {
+      pager.replaceChildren(el("span", `${start + 1}–${start + pageItems.length} / ${filteredCtxs.length}`, "muted"));
+      const btns = el("div", "", "mi-pager-btns");
+      const pBtn = el("button", "‹");
+      pBtn.type = "button";
+      pBtn.disabled = curPage === 0;
+      pBtn.onclick = () => { st.recalledPage = curPage - 1; renderRecordListItems(ctx); listBody.scrollTop = 0; };
+      const nBtn = el("button", "›");
+      nBtn.type = "button";
+      nBtn.disabled = curPage >= totalPages - 1;
+      nBtn.onclick = () => { st.recalledPage = curPage + 1; renderRecordListItems(ctx); listBody.scrollTop = 0; };
+      btns.append(pBtn, el("span", `${curPage + 1}/${totalPages}`), nBtn);
+      pager.append(btns);
     }
     return;
   }

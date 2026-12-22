@@ -220,6 +220,61 @@ def _collect_query_results(
     return outcomes, observed_cutoffs, observed_arms, corrupt_by_qid
 
 
+def _trailing_audit_error(folder: Path) -> tuple[Mapping[str, Any], str]:
+    audit_path = folder / "api_audit.jsonl"
+    if not audit_path.is_file():
+        return {}, ""
+    last_err: Mapping[str, Any] = {}
+    last_session = ""
+    for row in iter_jsonl(audit_path):
+        sess = str(row.get("session") or "").strip()
+        if sess:
+            last_session = sess
+        fc = str(row.get("failure_class") or "").strip()
+        if fc == "rate_limited" or row.get("http_status") == 429:
+            continue
+        if row.get("stage") != "embedding" and row.get("status") == "success":
+            last_err = {}
+            continue
+        is_err = row.get("status") in {"error", "parse_failure"} or bool(fc)
+        if is_err or row.get("protocol_issue"):
+            last_err = row
+    return last_err, last_session
+
+
+def _format_history_failure_reason(folder: Path, fallback_status: str) -> tuple[str, str]:
+    out_doc = as_dict(safe_read_json(folder / "outcome.json", {}))
+    raw_status = str(out_doc.get("status") or fallback_status or "failed").strip().lower()
+    failure_class = str(out_doc.get("failure_class") or "").strip()
+    raw_error = str(out_doc.get("error") or "").strip()
+    audit, last_session = _trailing_audit_error(folder)
+    stage = str(audit.get("stage") or "").strip()
+    session = str(audit.get("session") or last_session).strip()
+    proto = str(audit.get("protocol_issue") or "").strip()
+    audit_fc = str(audit.get("failure_class") or "").strip()
+
+    is_policy = (
+        raw_status == "blocked"
+        or failure_class == "content_policy"
+        or audit_fc == "content_policy_rejected"
+    )
+    if is_policy:
+        loc = " @ ".join(part for part in (stage, session) if part)
+        tag = f"content_policy · {loc}" if loc else "content_policy"
+        detail = raw_error or "upstream content policy blocked the sample"
+        return "blocked", f"历史构建被上游内容审核拦截（{tag}）：{detail}"
+    if proto:
+        loc = f" @ {session}" if session else ""
+        stage_lbl = stage or "llm"
+        suffix = f"：{raw_error}" if raw_error else ""
+        return "failed", f"历史构建失败（{stage_lbl} 协议校验失败: {proto}{loc}）{suffix}"
+    ctx = f"{failure_class} @ {session}" if failure_class and session else failure_class or session
+    head = f"历史构建失败（{ctx}）" if ctx else "历史构建失败"
+    suffix = f"：{raw_error}" if raw_error else ""
+    eff_status = raw_status if raw_status in {"failed", "blocked", "cancelled"} else "failed"
+    return eff_status, f"{head}{suffix}"
+
+
 def _fill_missing_outcome_from_job(
     outcomes_by_key: dict[tuple[str, int], CutoffOutcome],
     outcome_path: Path,
@@ -230,7 +285,12 @@ def _fill_missing_outcome_from_job(
     if not isinstance(out_doc, Mapping) or not ctx.qid:
         return
     raw_st = str(out_doc.get("status", fallback_status))
-    raw_err = str(out_doc.get("error", "")) or None
+    raw_fc = str(out_doc.get("failure_class") or "").strip()
+    raw_err = str(out_doc.get("error", "")).strip() or None
+    if raw_fc and raw_err and raw_fc not in raw_err:
+        raw_err = f"{raw_fc}: {raw_err}"
+    elif raw_fc and not raw_err:
+        raw_err = raw_fc
     if raw_st == "succeeded":
         eff_st = "failed"
         eff_err: str | None = (
@@ -250,6 +310,34 @@ def _fill_missing_outcome_from_job(
                 status=eff_st,
                 error=eff_err,
             )
+
+
+def _propagate_terminal_failures(
+    questions: Sequence[QuestionInfo],
+    cutoffs: tuple[int, ...],
+    outcomes_by_key: dict[tuple[str, int], CutoffOutcome],
+    history_failures: Mapping[str, tuple[str, str]],
+    terminal_query_status: Mapping[str, str],
+) -> None:
+    for q in questions:
+        hb_fail = history_failures.get(q.history_id)
+        q_st = terminal_query_status.get(q.query_id)
+        if hb_fail is not None:
+            eff_st, eff_err = hb_fail
+        elif q_st in {"failed", "blocked", "cancelled"}:
+            eff_st, eff_err = q_st, f"评测作业终止（{q_st}）"
+        else:
+            continue
+        for top_k in cutoffs:
+            if (q.query_id, top_k) not in outcomes_by_key:
+                outcomes_by_key[(q.query_id, top_k)] = CutoffOutcome(
+                    query_id=q.query_id,
+                    source_id=q.source_id,
+                    history_id=q.history_id,
+                    top_k=top_k,
+                    status=eff_st,
+                    error=eff_err,
+                )
 
 
 def _apply_corrupt_outcomes(
@@ -276,16 +364,39 @@ def _apply_corrupt_outcomes(
                 )
 
 
+def _record_history_failure(
+    store: HistoryTimingStore,
+    history_failures: dict[str, tuple[str, str]],
+    hid: str,
+    status: str,
+    folder: Path,
+) -> None:
+    if store.status.get(hid) not in {"failed", "blocked", "cancelled"}:
+        history_failures.pop(hid, None)
+    elif status in {"failed", "blocked", "cancelled"} and hid not in history_failures:
+        history_failures[hid] = _format_history_failure_reason(folder, status)
+
+
 def _collect_worker_jobs_and_events(
     attempts: Sequence[Path],
     source_by_history: Mapping[str, str],
     cutoffs: tuple[int, ...],
     outcomes_by_key: dict[tuple[str, int], CutoffOutcome],
-) -> tuple[HistoryTimingStore, list[TelemetryEvent], list[datetime], list[datetime]]:
+) -> tuple[
+    HistoryTimingStore,
+    list[TelemetryEvent],
+    list[datetime],
+    list[datetime],
+    dict[str, tuple[str, str]],
+    dict[str, str],
+]:
     store = HistoryTimingStore()
     all_events: list[TelemetryEvent] = []
     started_dts: list[datetime] = []
     ended_dts: list[datetime] = []
+    history_failures: dict[str, tuple[str, str]] = {}
+    terminal_query_status: dict[str, str] = {}
+    non_terminal_qids: set[str] = set()
     for run in attempts:
         for job_id, kind, hid, qid, status, updated_at in load_job_rows(run):
             src = source_by_history.get(hid, "")
@@ -301,11 +412,12 @@ def _collect_worker_jobs_and_events(
                 started_dts.append(claimed_dt)
             if ended_dt:
                 ended_dts.append(ended_dt)
-            am_doc = (
-                record_history_build_job(store, hid, status, folder, (claimed_dt, ended_dt))
-                if kind == "history_build"
-                else {}
-            )
+            am_doc: dict[str, Any] = {}
+            if kind == "history_build":
+                am_doc = record_history_build_job(
+                    store, hid, status, folder, (claimed_dt, ended_dt)
+                )
+                _record_history_failure(store, history_failures, hid, status, folder)
             receipt_dirs = [folder]
             rec_dir = run / "qa-recovery" / job_id
             if kind == "query_eval" and rec_dir.is_dir():
@@ -315,11 +427,17 @@ def _collect_worker_jobs_and_events(
             all_events.extend(job_events)
             if not job_events and kind == "history_build" and am_doc.get("observations"):
                 all_events.extend(telemetry_from_sut_observations(am_doc["observations"], job_ctx))
-            if kind == "query_eval" and qid and (folder / "outcome.json").is_file():
-                _fill_missing_outcome_from_job(
-                    outcomes_by_key, folder / "outcome.json", job_ctx, status
-                )
-    return store, all_events, started_dts, ended_dts
+            if kind == "query_eval" and qid:
+                if (folder / "outcome.json").is_file():
+                    _fill_missing_outcome_from_job(
+                        outcomes_by_key, folder / "outcome.json", job_ctx, status
+                    )
+                elif status in {"succeeded", "queued", "running"}:
+                    non_terminal_qids.add(qid)
+                    terminal_query_status.pop(qid, None)
+                elif status in {"failed", "blocked", "cancelled"} and qid not in non_terminal_qids:
+                    terminal_query_status.setdefault(qid, status)
+    return store, all_events, started_dts, ended_dts, history_failures, terminal_query_status
 
 
 def collect_agent_memory_run(
@@ -359,8 +477,16 @@ def collect_agent_memory_run(
     primary_cutoff = int(spec_cg.get("primary_cutoff") or (50 if 50 in cutoffs else cutoffs[-1]))
     _apply_corrupt_outcomes(outcomes_by_key, corrupt_by_qid, questions, cutoffs)
 
-    store, all_events, started_dts, ended_dts = _collect_worker_jobs_and_events(
-        attempts, source_by_history, cutoffs, outcomes_by_key
+    (
+        store,
+        all_events,
+        started_dts,
+        ended_dts,
+        history_failures,
+        terminal_query_status,
+    ) = _collect_worker_jobs_and_events(attempts, source_by_history, cutoffs, outcomes_by_key)
+    _propagate_terminal_failures(
+        questions, cutoffs, outcomes_by_key, history_failures, terminal_query_status
     )
     histories = tuple(
         HistoryInfo(

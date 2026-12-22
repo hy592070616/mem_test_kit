@@ -14,6 +14,7 @@ from mem_eval.common.atomic_io import atomic_write_json, atomic_write_text
 from mem_eval.common.timefmt import SHANGHAI_TZ
 from mem_eval_workbench.daily.suite_config import SuiteConfig, TargetConfig
 from mem_eval_workbench.reporting.daily_report import REPORT_FILENAMES
+from mem_eval_workbench.reporting.migrations import effective_mean_score_percent
 
 _RUN_TAG_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
 
@@ -225,7 +226,7 @@ def summarize_report_for_index(
                     "primary_cutoff": report["2_config_group"]["primary_cutoff"],
                     "succeeded_questions": acc["succeeded_questions"],
                     "planned_questions": acc["planned_questions"],
-                    "overall_mean_score_percent": acc["overall_mean_score_percent"],
+                    "overall_mean_score_percent": effective_mean_score_percent(acc),
                     "binary_accuracy_percent": acc["binary_accuracy_percent"],
                     "llm_total_tokens": tot["all_llm"]["total_tokens"],
                     "embedding_total_tokens": tot["all_embedding"]["total_tokens"],
@@ -273,6 +274,51 @@ def _load_existing_index_entries(date_dir: Path) -> dict[str, dict[str, Any]]:
     return merged
 
 
+def is_target_report_terminal_ok(
+    acc: Mapping[str, Any],
+    run_dir: Path | None = None,
+) -> bool:
+    """Return True when all planned questions reached terminal states with >= 1 success."""
+    if run_dir is not None:
+        status_path = run_dir / "run-status.json"
+        if status_path.is_file():
+            try:
+                status_doc = json.loads(status_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return False
+            if not isinstance(status_doc, Mapping):
+                return False
+            st = str(status_doc.get("state") or "").strip().lower()
+            reason = str(status_doc.get("completion_reason") or "").strip().lower()
+            bad = {
+                "running",
+                "preflight",
+                "blocked",
+                "time_boxed",
+                "skipped_time_boxed",
+                "interrupted",
+                "stopped",
+                "aborted",
+                "cancelled",
+                "failed",
+            }
+            if st in bad or reason in bad or reason == "completed_with_errors":
+                return False
+    raw_counts = (
+        acc.get("planned_questions"),
+        acc.get("succeeded_questions"),
+        acc.get("failed_questions", 0),
+        acc.get("blocked_questions", 0),
+    )
+    ints: list[int] = []
+    for val in raw_counts:
+        if not isinstance(val, int) or isinstance(val, bool) or val < 0:
+            return False
+        ints.append(val)
+    p_int, s_int, f_int, b_int = ints
+    return 0 < s_int <= p_int and (s_int + f_int + b_int) == p_int
+
+
 def _scan_unindexed_report_dirs(date_dir: Path, merged: dict[str, dict[str, Any]]) -> None:
     if not date_dir.is_dir():
         return
@@ -285,10 +331,7 @@ def _scan_unindexed_report_dirs(date_dir: Path, merged: dict[str, dict[str, Any]
         try:
             rep = json.loads((child / REPORT_FILENAMES[0]).read_text(encoding="utf-8"))
             acc = rep["3_question_results_and_accuracy"]["overall_accuracy"]
-            ok = (
-                acc["succeeded_questions"] == acc["planned_questions"]
-                and acc["planned_questions"] > 0
-            )
+            ok = is_target_report_terminal_ok(acc, child)
             merged[out_rel] = summarize_report_for_index(
                 child,
                 date_dir=date_dir,
@@ -407,6 +450,7 @@ def write_daily_index(
 __all__ = [
     "allocate_append_only_out_dir",
     "build_execution_plan",
+    "is_target_report_terminal_ok",
     "merge_date_index_entries",
     "summarize_report_for_index",
     "target_out_dir",

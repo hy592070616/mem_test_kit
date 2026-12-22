@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from mem_eval_workbench.reporting.formatters import as_dict, is_strict_number, round_opt
+from mem_eval_workbench.reporting.migrations import effective_mean_score_percent
 from mem_eval_workbench.reporting.summary_loader import (
     LoadedSubjectReport,
     is_complete_acc,
@@ -23,32 +24,32 @@ def _build_overview_rows(
     selection_key: str,
     prev_scores: Mapping[tuple[str, str, str], float],
 ) -> list[dict[str, Any]]:
+    base_s1 = baseline.report["1_test_subject"]
     base_acc = baseline.report["3_question_results_and_accuracy"]["overall_accuracy"]
-    base_mean = base_acc.get("overall_mean_score_percent")
-    base_complete = is_complete_acc(base_acc)
+    base_mean = effective_mean_score_percent(base_acc)
+    base_complete = is_complete_acc(base_acc, base_s1)
     rows: list[dict[str, Any]] = []
     for run in runs:
         s1 = run.report["1_test_subject"]
         s4 = run.report["4_question_token_usage_by_stage"]["totals_by_stage"]
         s6 = run.report["6_cache_hit_rate_stats"]
         acc = run.report["3_question_results_and_accuracy"]["overall_accuracy"]
-        is_comp = is_complete_acc(acc)
-        mean_pct = acc.get("overall_mean_score_percent")
+        is_comp = is_complete_acc(acc, s1)
+        mean_pct = effective_mean_score_percent(acc)
         is_base = run.run_dir_rel == baseline.run_dir_rel
         if is_base:
             delta_base: float | None = 0.0
         else:
             both_comp = run.primary_cutoff == baseline.primary_cutoff and is_comp and base_complete
-            both_num = is_strict_number(mean_pct) and is_strict_number(base_mean)
             delta_base = (
                 round_opt(float(mean_pct) - float(base_mean), 2)
-                if (both_comp and both_num)
+                if (both_comp and mean_pct is not None and base_mean is not None)
                 else None
             )
         prev_val = prev_scores.get((run.subject_id, run.config_group, selection_key))
         delta_prev = (
             round_opt(float(mean_pct) - float(prev_val), 2)
-            if (is_comp and is_strict_number(mean_pct) and is_strict_number(prev_val))
+            if (is_comp and mean_pct is not None and is_strict_number(prev_val))
             else None
         )
         all_llm, all_embed = as_dict(s4.get("all_llm")), as_dict(s4.get("all_embedding"))
@@ -89,6 +90,25 @@ def _build_overview_rows(
     return rows
 
 
+def _effective_dataset_mean(ds: Mapping[str, Any]) -> float | None:
+    ds_mean = ds.get("mean_score")
+    fallback = float(ds_mean) if is_strict_number(ds_mean) else None
+    ds_plan = ds.get("planned_questions")
+    ds_succ = ds.get("succeeded_questions")
+    if not isinstance(ds_plan, int) or isinstance(ds_plan, bool):
+        return fallback
+    if not isinstance(ds_succ, int) or isinstance(ds_succ, bool):
+        return fallback
+    if not 0 < ds_succ < ds_plan:
+        return fallback
+    ds_planned_mean = ds.get("mean_score_planned")
+    if is_strict_number(ds_planned_mean):
+        return float(ds_planned_mean)
+    if fallback is not None:
+        return fallback * (ds_succ / ds_plan)
+    return None
+
+
 def _build_dataset_matrix(
     runs: Sequence[LoadedSubjectReport], baseline: LoadedSubjectReport
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -104,11 +124,11 @@ def _build_dataset_matrix(
             ds_names[src] = str(ds.get("dataset_name") or src)
             if ds.get("metric_name") and src not in ds_metrics:
                 ds_metrics[src] = str(ds["metric_name"])
-            ds_mean = ds.get("mean_score")
+            eff_ds_mean = _effective_dataset_mean(ds)
             scores[src][run.label] = {
-                "mean_score": ds_mean if is_strict_number(ds_mean) else None,
+                "mean_score": round_opt(eff_ds_mean, 6),
                 "mean_score_percent": round_opt(
-                    float(ds_mean) * 100.0 if is_strict_number(ds_mean) else None, 2
+                    eff_ds_mean * 100.0 if eff_ds_mean is not None else None, 2
                 ),
                 "succeeded_questions": ds.get("succeeded_questions"),
                 "planned_questions": ds.get("planned_questions"),
@@ -231,6 +251,7 @@ def _collect_family_and_question_outcomes(
     dict[tuple[str, str], dict[str, dict[str, Any]]],
 ]:
     fam_scores: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    fam_planned: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     fam_qids: dict[str, set[tuple[str, str]]] = defaultdict(set)
     q_meta: dict[tuple[str, str], dict[str, Any]] = {}
     q_outcomes: dict[tuple[str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
@@ -251,6 +272,7 @@ def _collect_family_and_question_outcomes(
             fam = str(q.get("canonical_family") or q.get("raw_family") or "unknown")
             qkey = (src, qid)
             fam_qids[fam].add(qkey)
+            fam_planned[fam][run.label] += 1
             status = str(q.get("status", "unknown"))
             score = q.get("score")
             if status == "succeeded" and is_strict_number(score):
@@ -262,7 +284,8 @@ def _collect_family_and_question_outcomes(
         per_sub = {}
         for run in runs:
             vals = fam_scores[fam].get(run.label, [])
-            mean_v = (sum(vals) / len(vals)) if vals else None
+            denom = fam_planned[fam].get(run.label, 0)
+            mean_v = (sum(vals) / denom) if (vals and denom > 0) else None
             per_sub[run.label] = {
                 "succeeded_count": len(vals),
                 "mean_score": round_opt(mean_v, 4),

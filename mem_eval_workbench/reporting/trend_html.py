@@ -19,18 +19,62 @@ from mem_eval_workbench.reporting.theme import (
 from mem_eval_workbench.reporting.trend_order import CONFIG_LABELS, display_rows
 
 
-def _selection_key_priority(sk: str, primary_keys: set[str]) -> tuple[int, int, str]:
+def _is_smoke_selection_key(sk: str) -> bool:
     low = sk.lower()
-    is_smoke_key = any(tok in low for tok in ("smoke", "mini", "console-one", "one-"))
+    return any(tok in low for tok in ("smoke", "mini", "console-one", "one-"))
+
+
+def _selection_key_tiebreak(sk: str) -> tuple[int, str]:
+    low = sk.lower()
     if low == "daily-v1-1152":
-        tier = 0
-    elif low.startswith("daily") and not is_smoke_key:
-        tier = 1
-    elif not is_smoke_key:
-        tier = 2
-    else:
-        tier = 3
-    return (tier, 0 if sk in primary_keys else 1, sk)
+        return (0, sk)
+    if low.startswith("daily") and not _is_smoke_selection_key(sk):
+        return (1, sk)
+    return (2, sk)
+
+
+def _latest_dates_by_selection(
+    primary_rows: list[Any],
+    archived_rows: list[Any],
+) -> tuple[dict[str, str], dict[str, str]]:
+    latest_primary: dict[str, str] = {}
+    latest_any: dict[str, str] = {}
+    for rows, target in (
+        (primary_rows, latest_primary),
+        (primary_rows + archived_rows, latest_any),
+    ):
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            sk = str(row.get("selection_key") or "default")
+            date_str = str(row.get("run_date") or row.get("week") or "")[:10]
+            if date_str > target.get(sk, ""):
+                target[sk] = date_str
+    return latest_primary, latest_any
+
+
+def _order_selection_keys(
+    raw_keys: set[str],
+    primary_keys: set[str],
+    latest_primary: Mapping[str, str],
+    latest_any: Mapping[str, str],
+) -> list[str]:
+    if not raw_keys:
+        return ["default"]
+    ordered = sorted(raw_keys, key=_selection_key_tiebreak)
+    ordered.sort(
+        key=lambda sk: (latest_primary.get(sk, ""), latest_any.get(sk, "")),
+        reverse=True,
+    )
+    ordered.sort(key=lambda sk: (_is_smoke_selection_key(sk), sk not in primary_keys))
+    return ordered
+
+
+def _selection_option_label(sk: str, latest_date: str, *, is_default: bool, multi: bool) -> str:
+    if not (multi and latest_date):
+        return sk
+    tag = f"最新 · 截至 {latest_date}" if is_default else f"截至 {latest_date}"
+    return f"{sk}（{tag}）"
 
 
 def render_daily_trend_html(trend: Mapping[str, Any]) -> str:
@@ -61,9 +105,8 @@ def render_daily_trend_html(trend: Mapping[str, Any]) -> str:
             for r in archived_rows
             if isinstance(r, Mapping)
         }
-    selection_keys = sorted(raw_keys, key=lambda sk: _selection_key_priority(sk, primary_keys)) or [
-        "default"
-    ]
+    latest_primary, latest_any = _latest_dates_by_selection(primary_rows, archived_rows)
+    selection_keys = _order_selection_keys(raw_keys, primary_keys, latest_primary, latest_any)
 
     payload = {
         "period": "weekly" if weekly else "daily",
@@ -85,9 +128,13 @@ def render_daily_trend_html(trend: Mapping[str, Any]) -> str:
         **{code: str(meta.get("label") or code) for code, meta in FAILURE_TAXONOMY.items()},
     }
     diag_labels_json = safe_json_for_script(diag_labels_map)
-    sel_options = "".join(
-        f'<option value="{escape(sk)}">{escape(sk)}</option>' for sk in selection_keys
-    )
+    multi_sel = len(selection_keys) > 1
+    sel_option_parts: list[str] = []
+    for idx, sk in enumerate(selection_keys):
+        latest_dt = latest_primary.get(sk) or latest_any.get(sk, "")
+        opt_label = _selection_option_label(sk, latest_dt, is_default=idx == 0, multi=multi_sel)
+        sel_option_parts.append(f'<option value="{escape(sk)}">{escape(opt_label)}</option>')
+    sel_options = "".join(sel_option_parts)
     topbar_html = render_topbar_html(
         breadcrumbs=[("报告总目录", "./"), ("评测趋势看板", None)],
         badges=[(f"{date_count} {period_unit}", "info"), (f"{report_count} 份报告", "neutral")],
