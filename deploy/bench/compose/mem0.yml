@@ -1,0 +1,27 @@
+name: memkit-bench-mem0
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    container_name: memkit-bench-mem0-qdrant
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  qdrant_storage:
+    name: memkit-bench-mem0-qdrant-storage
+
+networks:
+  default:
+    name: memkit-bench-mem0-net
