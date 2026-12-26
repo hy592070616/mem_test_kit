@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from mem_eval_workbench.bench.effect import compute_effect
 from mem_eval_workbench.bench.executor_levels import run_add_level, run_search_level
 from mem_eval_workbench.bench.executor_process import arm_counter_delta
 from mem_eval_workbench.bench.executor_stats import (
@@ -147,6 +148,7 @@ class ObjectReport:
     warmup_vis_hit: bool
     rss_peak: float
     raw_files: dict[str, int]
+    effect: dict[str, Any]
 
 
 def _set_stage(harness: ObjectHarness, stage: str) -> None:
@@ -225,6 +227,7 @@ def run_object(
         search_rows.append({"qa_idx": qa["qa_idx"], **row})
     recorder.jl("search.jsonl", search_rows)
     search_stats = sequential_stats(search_rows)
+    effect = compute_effect(corpus_data, search_rows)
 
     estimate = build_duration_estimate(
         EstimateInput(
@@ -321,6 +324,7 @@ def run_object(
         warmup_vis_hit=warmup_vis_hit,
         rss_peak=_rss_peak(harness),
         raw_files=dict(recorder.counters),
+        effect=effect,
     )
     return build_summary(params, report)
 
@@ -345,7 +349,7 @@ def _probe_until_visible(
 
 
 def build_summary(params: BenchParams, report: ObjectReport) -> dict[str, Any]:
-    """Assemble the summary.json payload (16 mandatory keys + estimate)."""
+    """Assemble the summary.json payload (16 mandatory keys + estimate + effect)."""
     bimodal = write_bimodal(report.write_stats)
     search_entries = [e for e in report.entries if e["kind"] == "search"]
     add_entries = [e for e in report.entries if e["kind"] == "add"]
@@ -417,6 +421,7 @@ def build_summary(params: BenchParams, report: ObjectReport) -> dict[str, Any]:
             "per_qa": per_qa,
             "latency": dict(ss),
         },
+        "effect": dict(report.effect),
         "concurrency": [dict(e) for e in report.entries],
         "overview": {
             "series": {

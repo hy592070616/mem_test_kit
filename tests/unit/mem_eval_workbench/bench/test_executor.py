@@ -475,6 +475,11 @@ def test_run_object_happy_structure(tmp_path: Path) -> None:
     assert summary["search"]["per_qa"] and all(
         "top10_event_ids" in row for row in summary["search"]["per_qa"]
     )
+    effect_block = summary["effect"]
+    assert effect_block["effect_unavailable"] is False
+    assert effect_block["graded_events"] == 3
+    assert effect_block["graded_sessions"] == 3
+    assert effect_block["ndcg@10"] is not None
     assert collector.stages[0] == "warmup"
     assert collector.stages.index("sequential_write") > collector.stages.index("warmup")
     assert collector.stages.index("sequential_search") > collector.stages.index("sequential_write")
@@ -620,6 +625,9 @@ def test_summary_csv_rows_shape(tmp_path: Path) -> None:
     assert ("search_ladder", 1, "visibility_ms") in flat
     assert ("single", 1, "write_n") in flat
     assert ("single", 1, "search_p95") in flat
+    assert ("effect", 1, "recall@10") in flat
+    assert ("effect", 1, "ndcg@10") in flat
+    assert flat[("effect", 1, "precision_cutoff")] == 10
     assert any(r[3] == "process.rss.p95" for r in rows[1:])
 
 

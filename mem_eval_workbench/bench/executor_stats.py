@@ -388,8 +388,28 @@ def summary_csv_rows(
     ):
         if source is not None:
             rows.append([system, "single", 1, key, source])
+    _append_effect_rows(rows, system, summary.get("effect"))
     rows.extend(list(row) for row in resource_rows)
     return rows
+
+
+def _append_effect_rows(
+    rows: list[list[Any]],
+    system: str,
+    effect: Any,
+    prefix: str = "",
+) -> None:
+    """Flatten the effect block into (system, effect, 1, metric, value) rows."""
+    if not isinstance(effect, dict):
+        return
+    for key, value in effect.items():
+        name = f"{prefix}{key}"
+        if isinstance(value, bool):
+            rows.append([system, "effect", 1, name, int(value)])
+        elif isinstance(value, (int, float)):
+            rows.append([system, "effect", 1, name, value])
+        elif isinstance(value, dict):
+            _append_effect_rows(rows, system, value, prefix=f"{name}_")
 
 
 def _entries_of(summary: dict[str, Any], kind: str) -> list[dict[str, Any]]:
