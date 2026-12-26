@@ -219,7 +219,10 @@ def test_build_get_memory_and_delete_payloads() -> None:
         "include_tool_memory": False,
         "include_skill_memory": False,
     }
-    assert memos.build_delete_memory_payload(["m1", "m2"]) == {"memory_ids": ["m1", "m2"]}
+    assert memos.build_delete_memory_payload("cube-1", "user-1") == {
+        "writable_cube_ids": ["cube-1"],
+        "user_id": "user-1",
+    }
 
 
 def test_build_qdrant_user_filter_shape() -> None:
@@ -478,19 +481,28 @@ def test_observations_is_empty() -> None:
 
 
 def test_delete_runs_full_reset_and_passes_assertions() -> None:
-    get_body = search_body([mem_item("m1", "memory one", {"dia_id": "D1:2"})])
-    get_body["data"]["text_mem"][0]["total_nodes"] = 1
     empty_body = {"code": 200, "data": {"text_mem": [{"memories": [], "total_nodes": 0}]}}
+    delete_body = {"code": 200, "message": "ok", "data": {"status": "success"}}
     transport = FakeTransport(
-        memos_responses={"/product/get_memory": [get_body, empty_body, empty_body]}
+        memos_responses={
+            "/product/delete_memory": delete_body,
+            "/product/get_memory": empty_body,
+        }
     )
     backend = make_backend(transport)
     backend.create(_scope())
     backend.delete(STORE_ID)
     paths = [path for path, _ in transport.memos_calls]
-    assert "/product/delete_memory" in paths
-    delete_payload = dict(transport.memos_calls[paths.index("/product/delete_memory")][1])
-    assert delete_payload == {"memory_ids": ["m1"]}
+    delete_index = paths.index("/product/delete_memory")
+    get_indexes = [index for index, path in enumerate(paths) if path == "/product/get_memory"]
+    assert get_indexes
+    assert delete_index < min(get_indexes)
+    assert len(get_indexes) == 2
+    delete_payload = dict(transport.memos_calls[delete_index][1])
+    assert delete_payload == {
+        "writable_cube_ids": ["bench-memos-cube"],
+        "user_id": "bench-memos",
+    }
     qdrant_delete_path = "/collections/neo4j_vec_db/points/delete?wait=true"
     qdrant_paths = [path for path, _ in transport.qdrant_calls]
     assert qdrant_delete_path in qdrant_paths
@@ -502,18 +514,29 @@ def test_delete_runs_full_reset_and_passes_assertions() -> None:
 
 def test_delete_fails_when_memos_full_scan_not_zero() -> None:
     residual = search_body([mem_item("m9", "leftover", {"dia_id": "D1:9"})])
-    transport = FakeTransport(
-        memos_responses={
-            "/product/get_memory": [
-                search_body([mem_item("m1", "memory one", {"dia_id": "D1:2"})]),
-                residual,
-            ]
-        }
-    )
+    transport = FakeTransport(memos_responses={"/product/get_memory": residual})
     backend = make_backend(transport)
     backend.create(_scope())
     with pytest.raises(memos.MemOSError, match="memories remain"):
         backend.delete(STORE_ID)
+    paths = [path for path, _ in transport.memos_calls]
+    assert paths.index("/product/delete_memory") < paths.index("/product/get_memory")
+
+
+def test_delete_raises_on_failed_delete_status() -> None:
+    failure = {
+        "code": 200,
+        "message": "Failed to delete memories",
+        "data": {"status": "failure"},
+    }
+    transport = FakeTransport(memos_responses={"/product/delete_memory": failure})
+    backend = make_backend(transport)
+    backend.create(_scope())
+    with pytest.raises(memos.MemOSError, match="delete_memory failed"):
+        backend.delete(STORE_ID)
+    paths = [path for path, _ in transport.memos_calls]
+    assert "/product/get_memory" not in paths
+    assert transport.qdrant_calls == []
 
 
 def test_delete_fails_when_qdrant_points_remain() -> None:

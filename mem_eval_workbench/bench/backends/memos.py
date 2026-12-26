@@ -18,8 +18,8 @@ uses a thread-local ``requests.Session`` against the MemOS product HTTP API
   ``data.text_mem[*].memories[*]`` as ``memory`` + ``id`` + ``dia_id``.
 - ``count`` -> ``POST /product/get_memory`` -> ``text_mem[0].total_nodes``
   (an additional check only, never the reset criterion).
-- ``reset`` (``delete``) -> ``delete_memory`` by the ids of a full scan
-  across ALL ``text_mem`` buckets, then Qdrant ``points/delete`` for this user
+- ``reset`` (``delete``) -> ``delete_memory`` in filter mode (``writable_cube_ids``
+  + ``user_id``, no id pre-scan), then Qdrant ``points/delete`` for this user
   on ``neo4j_vec_db`` (todo 7: ``delete_memory`` leaves Qdrant points behind,
   so stores would grow across levels otherwise), then full-scan and
   Qdrant exact-count assertions. Cube rows in ``memos_users.db`` live inside
@@ -156,8 +156,9 @@ def build_get_memory_payload(cube: str, user_id: str) -> dict[str, Any]:
     }
 
 
-def build_delete_memory_payload(memory_ids: list[str]) -> dict[str, Any]:
-    return {"memory_ids": memory_ids}
+def build_delete_memory_payload(cube: str, user_id: str) -> dict[str, Any]:
+    """Build the ``/product/delete_memory`` filter-mode body (cube + user scope)."""
+    return {"writable_cube_ids": [cube], "user_id": user_id}
 
 
 def build_qdrant_user_filter(cube: str, user_id: str) -> dict[str, Any]:
@@ -347,10 +348,10 @@ class MemOSBackend:
             "write_api": "POST /product/add (async_mode=sync, mode=fast, info.dia_id)",
             "dia_id": "request-level info flattened into metadata; read metadata['dia_id']",
             "reset": (
-                "full-scan delete: get_memory ids (ALL text_mem buckets) -> delete_memory "
-                "by ids -> qdrant points/delete (user_name/user_id, wait=true) -> assert "
-                "full-scan 0 + qdrant exact 0; total_nodes==0 additional; cube rows in "
-                "in-container memos_users.db best-effort left"
+                "filter delete: delete_memory (writable_cube_ids + user_id; no id scan) -> "
+                "qdrant points/delete (user_name/user_id, wait=true) -> assert full-scan 0 "
+                "+ qdrant exact 0; total_nodes==0 additional; cube rows in in-container "
+                "memos_users.db best-effort left"
             ),
             "extra": {"cube": cfg.cube, "user_id": cfg.user_id},
         }
@@ -494,10 +495,14 @@ class MemOSBackend:
         return extract_memory_ids(self._get_memory_body())
 
     def _reset_data(self) -> None:
-        """Full reset: delete_memory by ids, then Qdrant points, then assert 0."""
-        ids = self._all_memory_ids()
-        if ids:
-            self._memos_post("/product/delete_memory", build_delete_memory_payload(ids))
+        """Reset: filter-mode delete_memory (cube+user), Qdrant delete, assert 0."""
+        body = self._memos_post(
+            "/product/delete_memory",
+            build_delete_memory_payload(self.config.cube, self.config.user_id),
+        )
+        status = _response_data(body).get("status")
+        if status is not None and status != "success":
+            raise MemOSError(f"delete_memory failed: status={status}: {body.get('message')}")
         self._qdrant_post(
             f"/collections/{QDRANT_COLLECTION}/points/delete?wait=true",
             {"filter": build_qdrant_user_filter(self.config.cube, self.config.user_id)},
