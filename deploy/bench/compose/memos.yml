@@ -15,6 +15,10 @@ services:
     image: bench-memos-api:2.0.36
     pull_policy: never
     container_name: memkit-bench-memos-api
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     # host network: required so the API can reach the loopback bench gateway,
     # neo4j (7688) and qdrant (6335). Port mappings are ineffective under
     # network_mode: host, so loopback-only exposure is enforced by overriding
@@ -105,6 +109,10 @@ services:
     image: neo4j:5.26-community
     pull_policy: never
     container_name: memkit-bench-memos-neo4j
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       - "127.0.0.1:7475:7474"
       - "127.0.0.1:7688:7687"
@@ -128,6 +136,10 @@ services:
     image: qdrant/qdrant:v1.12.4
     pull_policy: never
     container_name: memkit-bench-memos-qdrant
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       - "127.0.0.1:6335:6333"
       - "127.0.0.1:6336:6334"
