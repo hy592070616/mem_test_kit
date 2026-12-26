@@ -5,6 +5,7 @@ import { escapeHTML, formatElapsedSeconds, time } from "../core/format.js";
 import { getMain, scheduleVisiblePoll, state } from "../core/state.js";
 import { mountBenchChart } from "../components/bench-chart.js";
 import { renderBenchCaveats, renderEffectTable, systemLabel } from "../components/bench-effect-table.js";
+import { renderResources } from "../components/bench-resources.js";
 
 const SAVED_DEFAULTS_KEY = "mem_eval.bench.defaults";
 const POLL_MS = 4000;
@@ -322,7 +323,7 @@ export async function benchPage(gen, query, defaultsP, opts = {}) {
     detail.innerHTML = `<div class="rowhead"><h2>运行详情</h2><span>${statusBadge(summary?.status)} <code>${escapeHTML(runId)}</code></span></div>
       ${missing.length ? `<p class="formerror" data-bench-missing>缺失 summary：${escapeHTML(missing.map(systemLabel).join(", "))}</p>` : ""}
       <div data-bench-chart-mount></div>
-      <div data-bench-effect-mount></div>
+      <div data-bench-effect-mount></div><div data-bench-resources-mount></div>
       <div data-bench-caveats-mount></div>`;
     const chartHost = detail.querySelector("[data-bench-chart-mount]");
     if (chartHost) mountBenchChart(chartHost, summary || {});
@@ -330,6 +331,8 @@ export async function benchPage(gen, query, defaultsP, opts = {}) {
     if (effectHost) {
       effectHost.innerHTML = `<div class="rowhead"><h2>效果指标矩阵</h2><span class="muted">${targets.length} 个对象</span></div>${renderEffectTable(effectDoc || summary, targets)}`;
     }
+    const resourcesHost = detail.querySelector("[data-bench-resources-mount]");
+    if (resourcesHost) resourcesHost.innerHTML = renderResources(summary || {}, targets);
     const caveatHost = detail.querySelector("[data-bench-caveats-mount]");
     if (caveatHost) caveatHost.innerHTML = renderBenchCaveats(summary || {});
   }

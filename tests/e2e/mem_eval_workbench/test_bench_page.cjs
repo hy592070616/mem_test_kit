@@ -44,6 +44,16 @@ const runRow = {
   object_index: 4, object_total: 4, level_index: 4, level_total: 4, stage: "done", current_system: "",
 };
 
+const emptyRunId = "20261226-090000-bench";
+const emptyRunRow = {
+  ...runRow, run_id: emptyRunId, started_at: "2026-12-26T09:00:00Z", finished_at: "2026-12-26T09:01:00Z",
+};
+const emptySummaryDoc = {
+  run_id: emptyRunId, status: "succeeded", targets, plan: null, systems: {}, missing: [],
+  caveats: [], concurrency_limits: [],
+};
+const emptyEffectDoc = {run_id: emptyRunId, systems: {}, missing: targets};
+
 function concurrencyEntries(scale) {
   return [1, 4, 8, 16].flatMap((level) => [
     {
@@ -57,9 +67,45 @@ function concurrencyEntries(scale) {
   ]);
 }
 
+function stats(base) {
+  return {n: 10, mean: base, p50: base * 0.8, p95: base * 1.6, max: base * 2};
+}
+
+function resourceData(scale) {
+  const processMetrics = {
+    cpu_pct: stats(12.5 * scale),
+    cpu_cores: stats(0.5 * scale),
+    rss_bytes: stats(104857600 * scale),
+    pss_bytes: stats(83886080 * scale),
+    vsz_bytes: stats(1073741824 * scale),
+    num_threads: stats(12),
+  };
+  const containerMetrics = {
+    cpu_pct: stats(8 * scale),
+    cpu_cores: stats(0.25 * scale),
+    mem_current_bytes: stats(536870912 * scale),
+    mem_anon_bytes: stats(268435456 * scale),
+  };
+  const systemMetrics = {
+    cpu_pct: stats(40 * scale),
+    cpu_cores: stats(6.4 * scale),
+    mem_used_bytes: stats(16106127360),
+    mem_available_bytes: stats(16106127360),
+  };
+  const stages = metrics => ({warmup: metrics, sequential_search: metrics});
+  return {
+    resources: {
+      process: stages(processMetrics),
+      container: stages(containerMetrics),
+      system: stages(systemMetrics),
+    },
+    resources_gateway: stages(processMetrics),
+  };
+}
+
 const systems = {};
 targets.forEach((system, index) => {
-  systems[system] = {concurrency: concurrencyEntries(index + 1)};
+  systems[system] = {concurrency: concurrencyEntries(index + 1), ...resourceData(index + 1)};
 });
 
 const summaryDoc = {
@@ -110,13 +156,15 @@ async function openBench(t) {
     if (method === "GET" && key === "/api/defaults") return route.fulfill({json: {current_user: "tester"}});
     if (method === "GET" && key === "/api/bench/defaults") return route.fulfill({json: defaultsDoc});
     if (method === "GET" && key === "/api/bench/runs/active") return route.fulfill({json: idleActive});
-    if (method === "GET" && key === "/api/bench/runs") return route.fulfill({json: {runs: [runRow], count: 1, active_run_id: ""}});
+    if (method === "GET" && key === "/api/bench/runs") return route.fulfill({json: {runs: [runRow, emptyRunRow], count: 2, active_run_id: ""}});
     if (method === "POST" && key === "/api/bench/runs") {
       posted.push(request.postDataJSON());
       return route.fulfill({status: 202, json: {run_id: runId, started: true}});
     }
     if (method === "GET" && key === `/api/bench/runs/${runId}/summary`) return route.fulfill({json: summaryDoc});
     if (method === "GET" && key === `/api/bench/runs/${runId}/effect`) return route.fulfill({json: effectDoc});
+    if (method === "GET" && key === `/api/bench/runs/${emptyRunId}/summary`) return route.fulfill({json: emptySummaryDoc});
+    if (method === "GET" && key === `/api/bench/runs/${emptyRunId}/effect`) return route.fulfill({json: emptyEffectDoc});
     return route.fulfill({status: 404, json: {}});
   });
   await page.goto(origin + "/#/bench");
@@ -191,4 +239,71 @@ test("bench form POSTs /api/bench/runs and reflects HTTP 202", async t => {
   if (process.env.BENCH_PAGE_SHOT) {
     await page.screenshot({path: process.env.BENCH_PAGE_SHOT, fullPage: true});
   }
+});
+
+test("bench page renders three-layer resource metrics and shared gateway", async t => {
+  const {page} = await openBench(t);
+  const panel = page.locator("[data-bench-resources]");
+  await panel.waitFor();
+  assert.match(await panel.textContent(), /资源占用（三层采集）/);
+
+  const systemBlocks = page.locator("[data-resource-system]");
+  assert.equal(await systemBlocks.count(), 4);
+  assert.deepEqual(await systemBlocks.evaluateAll(els => els.map(el => el.dataset.resourceSystem)), targets);
+  assert.equal(await page.locator("[data-resource-system] [data-resource-layer]").count(), 12);
+
+  const am = page.locator('[data-resource-system="agent_memory"]');
+  assert.deepEqual(
+    await am.locator("[data-resource-layer]").evaluateAll(els => els.map(el => el.dataset.resourceLayer)),
+    ["process", "container", "system"],
+  );
+  const amText = await am.textContent();
+  assert.match(amText, /process · 被测进程组/);
+  assert.match(amText, /container · store 容器组件/);
+  assert.match(amText, /主机上下文（非按系统归因）/);
+  assert.match(amText, /不归因于任何单个被测系统/);
+
+  const procWarmup = am.locator('[data-resource-layer="process"] [data-resource-stage="warmup"]');
+  const rssRow = procWarmup.locator('tr[data-resource-metric="rss_bytes"]');
+  assert.equal(await rssRow.locator('[data-resource-stat="n"]').textContent(), "10");
+  assert.equal(await rssRow.locator('[data-resource-stat="mean"]').textContent(), "100.00 MiB");
+  assert.equal(await rssRow.locator('[data-resource-stat="p50"]').textContent(), "80.00 MiB");
+  assert.equal(await rssRow.locator('[data-resource-stat="p95"]').textContent(), "160.00 MiB");
+  assert.equal(await rssRow.locator('[data-resource-stat="max"]').textContent(), "200.00 MiB");
+  assert.equal(await rssRow.locator('[data-resource-stat="mean"]').getAttribute("title"), "104857600");
+  const cpuRow = procWarmup.locator('tr[data-resource-metric="cpu_pct"]');
+  assert.equal(await cpuRow.locator('[data-resource-stat="mean"]').textContent(), "12.50%");
+  assert.equal(await cpuRow.locator('[data-resource-stat="p95"]').textContent(), "20.00%");
+  assert.equal(await procWarmup.locator('tr[data-resource-metric="cpu_cores"] [data-resource-stat="mean"]').textContent(), "0.50 核");
+  assert.equal(await procWarmup.locator('tr[data-resource-metric="num_threads"] [data-resource-stat="mean"]').textContent(), "12.00 线程");
+  assert.equal(await procWarmup.locator('tr[data-resource-metric="pss_bytes"] [data-resource-stat="mean"]').textContent(), "80.00 MiB");
+  assert.equal(await procWarmup.locator('tr[data-resource-metric="vsz_bytes"] [data-resource-stat="mean"]').textContent(), "1.00 GiB");
+
+  assert.equal(await am.locator('[data-resource-layer="process"] [data-resource-stage="sequential_search"]').count(), 1);
+  assert.equal(await am.locator('[data-resource-layer="container"] [data-resource-stage="warmup"] tr[data-resource-metric="mem_current_bytes"] [data-resource-stat="mean"]').textContent(), "512.00 MiB");
+  assert.equal(await am.locator('[data-resource-layer="container"] [data-resource-stage="warmup"] tr[data-resource-metric="cpu_pct"] [data-resource-stat="mean"]').textContent(), "8.00%");
+  assert.equal(await am.locator('[data-resource-layer="system"] [data-resource-stage="warmup"] tr[data-resource-metric="mem_used_bytes"] [data-resource-stat="mean"]').textContent(), "15.00 GiB");
+  assert.equal(await am.locator('[data-resource-layer="system"] [data-resource-stage="warmup"] tr[data-resource-metric="mem_available_bytes"] [data-resource-stat="mean"]').textContent(), "15.00 GiB");
+
+  const gateway = page.locator("[data-resource-gateway]");
+  await gateway.waitFor();
+  assert.match(await gateway.textContent(), /共享网关（不计入任何系统）/);
+  assert.equal(await page.locator("[data-resource-system] [data-resource-gateway]").count(), 0);
+  assert.equal(await page.locator("[data-resource-gateway-source]").count(), 4);
+  const gwAm = page.locator('[data-resource-gateway-source="agent_memory"]');
+  assert.equal(await gwAm.locator('[data-resource-stage="warmup"] tr[data-resource-metric="rss_bytes"] [data-resource-stat="mean"]').textContent(), "100.00 MiB");
+});
+
+test("bench page shows resource empty state and keeps other sections for runs without resources", async t => {
+  const {page} = await openBench(t);
+  await page.locator(`[data-bench-select-run="${emptyRunId}"]`).click();
+  const empty = page.locator("[data-bench-resources-empty]");
+  await empty.waitFor();
+  assert.match(await empty.textContent(), /暂无资源指标数据/);
+  assert.equal(await page.locator("[data-resource-system]").count(), 0);
+  assert.equal(await page.locator("[data-resource-gateway]").count(), 0);
+  assert.equal(await page.locator("[data-bench-resources]").count(), 1);
+  assert.equal(await page.locator("[data-bench-chart]").count(), 1);
+  assert.equal(await page.locator("[data-bench-effect-table]").count(), 1);
+  assert.equal(await page.locator("[data-bench-caveats]").count(), 1);
 });
