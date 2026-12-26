@@ -220,6 +220,8 @@ def _cmd_run(ns: argparse.Namespace) -> int:
         )
         recovered = True
         final_status = "stopped" if stop.is_set() else ("succeeded" if exit_code == 0 else "failed")
+        progress = bench_child.derive_progress(run_dir, state, opts)
+        done = final_status == "succeeded"
         runtime.update_state(
             run_dir,
             status=final_status,
@@ -227,9 +229,9 @@ def _cmd_run(ns: argparse.Namespace) -> int:
             stage="done",
             exit_code=exit_code,
             finished_at=runtime.now_iso(),
-            object_index=len(opts.targets),
+            object_index=len(opts.targets) if done else progress["object_index"],
             object_total=len(opts.targets),
-            level_index=len(opts.levels),
+            level_index=len(opts.levels) if done else progress["level_index"],
             level_total=len(opts.levels),
             recovery=recovery,
         )

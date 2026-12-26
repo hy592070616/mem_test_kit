@@ -81,7 +81,7 @@ def _opts(tmp_path: Path, **overrides: Any) -> bench_child.RunOptions:
         "gateway_url": "http://127.0.0.1:8101/v1",
         "corpus": tmp_path / "_corpus" / "corpus.json",
         "visibility_cap_s": 15.0,
-        "budget_seconds": 14400.0,
+        "budget_seconds": 28800.0,
         "backend_start_timeout": 10.0,
         "kit_root": bench_trigger.KIT_ROOT,
     }
@@ -275,6 +275,61 @@ def test_child_run_happy_path_and_stop_path(tmp_path: Path, monkeypatch) -> None
     assert stop_state["phase"] == "stopped"
     assert stop_state["stage"] == "done"
     assert runtime.bench_lock_held(lock) is False
+
+
+def test_child_failed_run_preserves_actual_progress(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "runs"
+    lock = tmp_path / "bench.lock"
+    monkeypatch.setattr(runtime, "BENCH_LOCK_PATH", lock)
+    monkeypatch.setattr(runtime, "legacy_bench_pids", list)
+    monkeypatch.setattr(runtime, "process_stamp", lambda pid: "ps-1")
+    monkeypatch.setattr(bench_child, "MONITOR_INTERVAL_S", 0.01)
+    monkeypatch.setattr(
+        bench_child, "ensure_gateway", lambda run_dir, opts: {"started": False, "pid": None}
+    )
+
+    def fake_spawn(argv: list[str], **kwargs: Any) -> FakeProc:
+        del argv, kwargs
+        run_dir = root / "fail-1"
+        raw = run_dir / "agent_memory" / "raw"
+        raw.mkdir(parents=True, exist_ok=True)
+        (raw / "concurrency.jsonl").write_text("{}\n" * 10, encoding="utf-8")
+        runtime.update_state(run_dir, current_system="agent_memory", stage="concurrency")
+        return FakeProc(pid=803, returncode=3)
+
+    monkeypatch.setattr(runtime, "spawn_process", fake_spawn)
+    monkeypatch.setattr(
+        bench_child,
+        "cleanup_run",
+        lambda run_dir, *, gateway_owned, kit_root: {
+            "killed_pids": [],
+            "ports_checked": [],
+            "container_actions": [],
+            "bench_template_deleted": True,
+        },
+    )
+    rc = bench_cli.main(
+        [
+            "run",
+            "--run-id",
+            "fail-1",
+            "--run-root",
+            str(root),
+            "--targets",
+            "agent_memory,mem0",
+            "--levels",
+            "1,4,8,16,32,64",
+            "--kit-root",
+            str(bench_trigger.KIT_ROOT),
+        ]
+    )
+    assert rc == 3
+    state = json.loads((root / "fail-1" / "run-state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "failed"
+    assert state["object_index"] == 1
+    assert state["object_total"] == 2
+    assert state["level_index"] == 5
+    assert state["level_total"] == 6
 
 
 def test_supervise_writes_pid_updates_progress_and_execs(tmp_path: Path, monkeypatch) -> None:

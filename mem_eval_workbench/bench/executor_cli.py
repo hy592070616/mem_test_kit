@@ -56,7 +56,9 @@ from mem_eval_workbench.bench.resources import ResourceCollector
 
 DEFAULT_RUN_ROOT = Path("/opt/mem-eval-workbench/bench-runs")
 DEFAULT_GATEWAY_URL = "http://127.0.0.1:8101/v1"
-SUT_TIMEOUT_S = 300.0
+# AM delete_space(PURGE) 实测 ~562s@428 docs（300s 客户端超时触发 reset 失败）；
+# 末档 748-doc store 删除更久，1800s 留足余量；SLA_MS=60000 仍独立用于逐请求 SLO。
+SUT_TIMEOUT_S = 1800.0
 
 
 def _now_iso() -> str:
@@ -258,13 +260,16 @@ def _finish_object(
     except Exception as exc:  # noqa: BLE001 - fatal object error -> summary + exit 3
         print(f"[executor] {system} 失败: {type(exc).__name__}: {exc}", file=sys.stderr)
         _finalize_resources(harness, system)
-        cleanup = getattr(exc, "bench_cleanup", None)
+        partial = getattr(exc, "bench_partial", None)
+        if partial is None:
+            cleanup = getattr(exc, "bench_cleanup", None)
+            partial = {"cleanup": cleanup} if cleanup is not None else None
         _write_aborted_summary(
             params,
             harness,
             f"{type(exc).__name__}: {exc}",
             budget=False,
-            partial={"cleanup": cleanup} if cleanup is not None else None,
+            partial=partial,
         )
         return 3
     _finalize_resources(harness, system)

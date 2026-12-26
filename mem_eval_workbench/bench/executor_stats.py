@@ -19,9 +19,11 @@ VALVE_FAIL_RATIO = 0.5
 P999_MIN_N = 1000
 DEFAULT_LEVELS = (1, 4, 8, 16, 32, 64)
 DEFAULT_VISIBILITY_CAP_S = 15.0
-# 全量默认预算 4h：第 26 项实测 write mean 831.47ms -> 4×(2006×0.83147+1008)=10704s(2.97h)；
-# 第 9 项自身 517.24ms 样本亦得 8180s。旧值 8064s（1.45-2.24h 估算）会拒绝实测全量配置。
-DEFAULT_BUDGET_S = 14400.0
+# 全量默认预算 8h：第 26 项复跑实测 AM delete_space(PURGE) 约 93s@108、170s@268、
+# 562s@428 docs（300s 客户端超时导致 level-64 前中止），6 次删除（118/148/188/268/428/748 docs）
+# 按 400s/档均值重估 -> 4×(2006×0.83147+6×(60+400+15))=18072s(5.02h)，余量 ~10728s 覆盖
+# 4 对象 warmup（实测约 264s/对象）与波动；旧值 14400s 在实测 PURGE 耗时下不足。
+DEFAULT_BUDGET_S = 28800.0
 GATEWAY_CAPACITY_RPS = {1: 3.177, 8: 8.003, 32: 18.585, 64: 27.002}
 GATEWAY_SATURATION_RATIO = 0.85
 COMPARABILITY_FIELDS = (

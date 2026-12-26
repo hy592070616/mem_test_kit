@@ -61,7 +61,9 @@ from mem_eval_workbench.bench.resources import STAGES
 
 RUN_ID_RE = re.compile(r"^(?!\.+$)[A-Za-z0-9._-]{1,64}$")
 TARGETS = ("agent_memory", "mem0", "hy_memory", "memos")
-AM_PURGE_S_PER_LEVEL = 93.0  # AM delete_space(PURGE) 实测 ~93 s / 108 units
+# AM delete_space(PURGE) 实测 ~93s@108、~170s@268、~562s@428 docs；6 次删除
+# （118/148/188/268/428/748 docs，含末档 748 docs 清理）按 400s/档均值估算。
+AM_PURGE_S_PER_LEVEL = 400.0
 
 __all__ = [
     "AM_PURGE_S_PER_LEVEL",
@@ -204,6 +206,8 @@ def run_object(
     questions = [str(qa["question"]) for qa in qa_list]
     recorder = Recorder(harness.out_dir)
     warnings: list[str] = []
+    entries: list[dict[str, Any]] = []
+    estimate: dict[str, Any] = {}
     sut = harness.sut
     info = dict(sut.describe() or {})
     corpus_summary = {
@@ -314,7 +318,6 @@ def run_object(
             raise BudgetExceeded(message, summary=aborted)
 
         _set_stage(harness, "concurrency")
-        entries: list[dict[str, Any]] = []
         ladder_stops: list[dict[str, Any]] = []
         streaks: dict[str, int] = {}
         prev_store: str | None = seq_store
@@ -395,9 +398,16 @@ def run_object(
     except BudgetExceeded:
         raise
     except Exception as exc:
-        if active_store is not None:
-            cleanup = _final_delete(sut, active_store)
-            exc.__dict__["bench_cleanup"] = cleanup
+        abort_cleanup = _final_delete(sut, active_store) if active_store is not None else None
+        if abort_cleanup is not None:
+            exc.__dict__["bench_cleanup"] = abort_cleanup
+        partial: dict[str, Any] = {
+            "concurrency": [dict(entry) for entry in entries],
+            "duration_estimate": dict(estimate),
+        }
+        if abort_cleanup is not None:
+            partial["cleanup"] = abort_cleanup
+        exc.__dict__["bench_partial"] = partial
         raise
 
 
