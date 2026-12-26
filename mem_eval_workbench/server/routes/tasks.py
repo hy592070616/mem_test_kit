@@ -43,6 +43,7 @@ from mem_eval_workbench.server.schemas.tasks import (
     TaskStartRequest,
 )
 from mem_eval_workbench.server.services import (
+    bench_trigger,
     daily_index,
     daily_trigger_service,
     explorer_service,
@@ -220,6 +221,7 @@ def post_task_routine(request: Request, task_id: str, body: TaskRoutineRequest) 
 @router.post("/api/tasks/{task_id}/start", status_code=status.HTTP_202_ACCEPTED)
 def post_start_task(request: Request, task_id: str, body: TaskStartRequest) -> dict[str, Any]:
     """Start a draft task worker."""
+    bench_trigger.reconcile_or_conflict()
     wb = get_workbench(request)
     folder = task_store.task_dir(wb.root, task_id)
     existing = task_store.read_task(folder)
@@ -318,6 +320,7 @@ def post_launch_sweep_preview(request: Request, body: SweepPreviewRequest) -> di
 @router.post("/api/launch")
 def post_launch(request: Request, body: LaunchRequest, response: Response) -> dict[str, Any]:
     """Launch either a single task (201) or multi-profile comparison/sweep suite (202)."""
+    bench_trigger.reconcile_or_conflict()
     wb = get_workbench(request)
     raw_pids = body.profile_ids
     if not raw_pids or not all(isinstance(x, str) and x.strip() for x in raw_pids):

@@ -10,6 +10,7 @@ from mem_eval_workbench.daily.routine_origin import TRIGGER_MANUAL
 from mem_eval_workbench.server.routes.deps import get_workbench, remote_user
 from mem_eval_workbench.server.schemas.daily import RoutinePlanSaveRequest
 from mem_eval_workbench.server.services import (
+    bench_trigger,
     daily_suite_builder,
     daily_trigger_service,
     routine_plans,
@@ -51,6 +52,7 @@ def post_routine_plan(
 @router.post("/api/routine-plans/{plan_id}/run", status_code=status.HTTP_202_ACCEPTED)
 def post_routine_plan_run(request: Request, plan_id: str) -> dict[str, Any]:
     """Start one routine plan now with its saved configuration (recorded as a manual run)."""
+    bench_trigger.reconcile_or_conflict()
     wb = get_workbench(request)
     payload = routine_plans.manual_run_payload(
         wb.daily_reports, plan_id, available_targets=_available_targets(request)

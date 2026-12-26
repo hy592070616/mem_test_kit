@@ -9,7 +9,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from mem_eval.common.errors import ConfigError, ExitCode
+from mem_eval.common.errors import ConfigError, ExitCode, LockConflictError
 from mem_eval_workbench.cli.terminal import CliParser, failure, notice
 from mem_eval_workbench.daily.runtime_config import (
     DailyRuntimeConfig,
@@ -197,7 +197,18 @@ def _bootstrap_routine_kit(
     }
 
 
+def _guard_bench_mutex() -> None:
+    from mem_eval_workbench.server.errors import ConflictError
+    from mem_eval_workbench.server.services import bench_trigger
+
+    try:
+        bench_trigger.reconcile_or_conflict()
+    except ConflictError as exc:
+        raise LockConflictError(str(exc)) from exc
+
+
 def _cmd_run(ns: argparse.Namespace, raw_argv: Sequence[str] = ()) -> int:
+    _guard_bench_mutex()
     from mem_eval.common.timefmt import now_shanghai
     from mem_eval_workbench.daily.runner import DailyRunOptions, run_daily_suite
     from mem_eval_workbench.daily.suite_config import load_suite_config
@@ -264,6 +275,7 @@ def _cmd_run(ns: argparse.Namespace, raw_argv: Sequence[str] = ()) -> int:
 
 
 def _cmd_target(ns: argparse.Namespace) -> int:
+    _guard_bench_mutex()
     from mem_eval_workbench.daily.run_target import run_target
 
     runtime_cfg = load_daily_runtime_config(DailyRuntimeOverrides(bench=ns.bench, sut=ns.sut))

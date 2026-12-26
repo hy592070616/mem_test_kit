@@ -51,6 +51,7 @@ from mem_eval_workbench.server.schemas.daily import (
     ResolveRefRequest,
 )
 from mem_eval_workbench.server.services import (
+    bench_trigger,
     daily_index,
     daily_live,
     daily_suite_builder,
@@ -216,6 +217,7 @@ def get_daily_runs(request: Request) -> Response:
 @router.post("/api/daily/runs", status_code=status.HTTP_202_ACCEPTED)
 def post_daily_runs_start(request: Request, body: DailyRunStartRequest) -> dict[str, Any]:
     """Start an independent batch or run a saved plan without overrides."""
+    bench_trigger.reconcile_or_conflict()
     wb = get_workbench(request)
     payload = body.model_dump(exclude_none=True, exclude={"routine_plan"})
     if "sampling_preset" in payload:

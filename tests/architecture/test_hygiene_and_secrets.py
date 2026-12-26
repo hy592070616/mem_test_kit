@@ -205,7 +205,7 @@ class HygieneAndSecretsTest(unittest.TestCase):
         self.assertIn("ruff", data.get("tool", {}))
         self.assertIn("pytest", data.get("tool", {}))
         scripts = data["project"].get("scripts", {})
-        self.assertEqual(set(scripts), {"mem-eval", "mem-daily", "mem-workbench"})
+        self.assertEqual(set(scripts), {"mem-eval", "mem-daily", "mem-workbench", "mem-bench"})
 
     def test_shell_scripts_pass_bash_syntax(self) -> None:
         if shutil.which("bash") is None:

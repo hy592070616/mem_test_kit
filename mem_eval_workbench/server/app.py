@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import mimetypes
 import re
 from collections.abc import AsyncIterator
@@ -16,13 +17,14 @@ from fastapi.middleware.gzip import GZipMiddleware
 from mem_eval.sut.explorer_backends import local_url
 from mem_eval_workbench.daily.routine_origin import TRIGGER_SCHEDULE
 from mem_eval_workbench.server.config import WorkbenchConfig
-from mem_eval_workbench.server.errors import register_exception_handlers
+from mem_eval_workbench.server.errors import ConflictError, register_exception_handlers
 from mem_eval_workbench.server.middleware import (
     SecurityMiddleware,
     file_etag,
     safe_resolve_subpath,
 )
 from mem_eval_workbench.server.routes import (
+    bench,
     daily,
     eval_sets,
     health,
@@ -34,6 +36,7 @@ from mem_eval_workbench.server.routes import (
 )
 from mem_eval_workbench.server.routes.deps import WorkbenchState, etag_response, get_workbench
 from mem_eval_workbench.server.services import (
+    bench_trigger,
     daily_trigger_service,
     environment_service,
     routine_plans,
@@ -261,6 +264,12 @@ def create_app(config: WorkbenchConfig) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            bench_trigger.reconcile_or_conflict()
+        except ConflictError:
+            logging.getLogger(__name__).warning(
+                "bench 正在运行，跳过 workbench 启动对账（不中断活跃 run）"
+            )
         scheduler: routine_plans.RoutineScheduler | None = None
         if config.enable_scheduler:
             scheduler = routine_plans.RoutineScheduler(
@@ -298,6 +307,7 @@ def create_app(config: WorkbenchConfig) -> FastAPI:
     register_exception_handlers(app)
 
     app.include_router(health.router)
+    app.include_router(bench.router)
     app.include_router(ops.router)
     app.include_router(eval_sets.router)
     app.include_router(profiles.router)
