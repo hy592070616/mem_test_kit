@@ -20,6 +20,7 @@ const PREFETCH_MODULES = [
   "./pages/daily-overview.js",
   "./pages/profiles-workbench.js",
   "./pages/environments-page.js",
+  "./pages/bench.js",
 ];
 
 // modulepreload need not recurse into a page's imports. Also start these on
@@ -118,6 +119,10 @@ async function bootstrap() {
       const pending = !opts.prefetched && alongsideImport(reportCatalog(period));
       const { dailyPage } = await import("./pages/daily-overview.js");
       if (gen === state.generation) return dailyPage(gen, query, { ...opts, pending });
+    },
+    bench: async ({ gen, query, defaultsP, opts }) => {
+      const { benchPage } = await import("./pages/bench.js");
+      if (gen === state.generation) return benchPage(gen, query, defaultsP, opts);
     },
   };
 

@@ -24,6 +24,7 @@ const NAV_TITLES = {
   environments: "环境管理",
   storage: "记忆检视",
   daily: "评测趋势",
+  bench: "并发评测",
 };
 
 export function parseHashRoute(rawHash) {
@@ -40,7 +41,7 @@ export function parseHashRoute(rawHash) {
 
 export function resolveNavSection(page) {
   if (CONFIG_PAGES.has(page)) return "config";
-  if (page === "environments" || page === "storage" || page === "daily") return page;
+  if (page === "environments" || page === "storage" || page === "daily" || page === "bench") return page;
   return "tasks";
 }
 
