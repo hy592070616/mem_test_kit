@@ -111,6 +111,7 @@ targets.forEach((system, index) => {
 const summaryDoc = {
   run_id: runId, status: "succeeded", targets, plan: null, systems, missing: [],
   caveats: [
+    {code: "RERANK_ASSEMBLY_TIME_PER_ARM", message: "精排是装配期开关：每臂启动时重新装配后端再检索，不是检索期参数"},
     {code: "NO_HISTORICAL_COMPARABILITY", message: "与 /opt/bench 历史结果不可比"},
     {code: "SINGLE_ROUND", message: "rounds=1"},
   ],
@@ -190,6 +191,16 @@ test("bench page renders chart series, metric switch, effect rows, and disabled 
   assert.equal(await chart.getAttribute("data-metric-key"), "add_p95");
   assert.equal(await pointValue("agent_memory", "16"), "60.00");
   assert.equal(await pointValue("memos", "16"), "240.00");
+
+  const formText = await page.locator("[data-bench-form]").textContent();
+  assert.ok(formText.includes("精排是装配期开关"));
+  assert.ok(formText.includes("每臂启动时重新装配后端"));
+  assert.ok(formText.includes("异步写入开/关（add / add_async）语义等价"));
+
+  const rerankCaveat = page.locator('[data-bench-caveat-list] [data-caveat-code="RERANK_ASSEMBLY_TIME_PER_ARM"]');
+  assert.equal(await rerankCaveat.count(), 1);
+  assert.equal(await rerankCaveat.getAttribute("data-caveat-known"), "true");
+  assert.match(await rerankCaveat.textContent(), /精排为装配期开关/);
 
   const rows = page.locator("[data-bench-effect-table] [data-effect-row]");
   assert.equal(await rows.count(), 4);
@@ -306,4 +317,8 @@ test("bench page shows resource empty state and keeps other sections for runs wi
   assert.equal(await page.locator("[data-bench-chart]").count(), 1);
   assert.equal(await page.locator("[data-bench-effect-table]").count(), 1);
   assert.equal(await page.locator("[data-bench-caveats]").count(), 1);
+  const emptyCaveats = page.locator("[data-bench-caveats-empty]");
+  await emptyCaveats.waitFor();
+  assert.match(await emptyCaveats.textContent(), /暂无 caveats 说明/);
+  assert.equal(await page.locator("[data-caveat-code]").count(), 0);
 });

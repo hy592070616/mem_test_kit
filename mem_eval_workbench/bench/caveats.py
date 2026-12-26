@@ -1,6 +1,6 @@
 """Machine-readable caveats and concurrency limits for bench summary.json (todo 22).
 
-Pure stdlib, no IO. Every per-object summary carries the same ten base caveat
+Pure stdlib, no IO. Every per-object summary carries the same eleven base caveat
 codes plus the concurrency-limit rows verified from the compose files, entry
 scripts and backend sources on this host. Consumers render by ``code``;
 messages are informational. An unknown code is accepted and preserved verbatim.
@@ -15,6 +15,7 @@ UNVERIFIED = "未验证"
 
 CAVEAT_CODES: tuple[str, ...] = (
     "ASYNC_WRITE_SEMANTICS_EQUIVALENT",
+    "RERANK_ASSEMBLY_TIME_PER_ARM",
     "NO_HISTORICAL_COMPARABILITY",
     "SINGLE_ROUND",
     "CORPUS_EXTENDED_SESSION_1_6",
@@ -28,7 +29,7 @@ CAVEAT_CODES: tuple[str, ...] = (
 
 
 def caveats_for(*, rounds: int = 1, qa_count: int | None = None) -> list[dict[str, str]]:
-    """Return the ten base caveats; SINGLE_ROUND reflects the actual rounds value."""
+    """Return the eleven base caveats; SINGLE_ROUND reflects the actual rounds value."""
     qa_n = qa_count if isinstance(qa_count, int) and qa_count > 0 else 12
     per_question = 100.0 / qa_n
     single_round = (
@@ -39,6 +40,9 @@ def caveats_for(*, rounds: int = 1, qa_count: int | None = None) -> list[dict[st
     messages = {
         "ASYNC_WRITE_SEMANTICS_EQUIVALENT": (
             "add 与 add_async 均阻塞到写入完成，异步写入开/关不产生可观测延迟差异"
+        ),
+        "RERANK_ASSEMBLY_TIME_PER_ARM": (
+            "精排是装配期开关：每臂启动时重新装配后端再检索，不是检索期参数"
         ),
         "NO_HISTORICAL_COMPARABILITY": (
             "与 /opt/bench 历史结果不可比：协议层多一次 localhost HTTP 往返，"

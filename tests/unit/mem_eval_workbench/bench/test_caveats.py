@@ -9,6 +9,7 @@ from mem_eval_workbench.server.services import bench_queries
 
 REQUIRED_CODES = (
     "ASYNC_WRITE_SEMANTICS_EQUIVALENT",
+    "RERANK_ASSEMBLY_TIME_PER_ARM",
     "NO_HISTORICAL_COMPARABILITY",
     "SINGLE_ROUND",
     "CORPUS_EXTENDED_SESSION_1_6",
@@ -61,12 +62,12 @@ def _report(**overrides: Any) -> executor.ObjectReport:
 # ------------------------------------------------------------------ caveats
 def test_caveat_codes_cover_required_set_and_are_unique() -> None:
     assert len(caveats.CAVEAT_CODES) == len(set(caveats.CAVEAT_CODES))
-    assert set(REQUIRED_CODES) <= set(caveats.CAVEAT_CODES)
-    assert len(caveats.CAVEAT_CODES) >= 10
+    assert set(REQUIRED_CODES) == set(caveats.CAVEAT_CODES)
+    assert len(caveats.CAVEAT_CODES) == 11
 
     items = caveats.caveats_for(rounds=1, qa_count=12)
     assert [item["code"] for item in items] == list(caveats.CAVEAT_CODES)
-    assert set(REQUIRED_CODES) <= {item["code"] for item in items}
+    assert set(REQUIRED_CODES) == {item["code"] for item in items}
     for item in items:
         assert item["code"].strip()
         assert item["message"].strip()
@@ -83,6 +84,14 @@ def test_caveats_messages_reflect_rounds_and_qa_count() -> None:
     assert "33.3%" in three_qa["EFFECT_SAMPLE_12_QA"]
 
 
+def test_rerank_assembly_time_caveat_message() -> None:
+    messages = {c["code"]: c["message"] for c in caveats.caveats_for(rounds=1, qa_count=12)}
+    message = messages["RERANK_ASSEMBLY_TIME_PER_ARM"]
+    assert "装配" in message
+    assert "每臂" in message
+    assert "检索期" in message
+
+
 def test_validate_caveats_failure_injection() -> None:
     assert caveats.validate_caveats("not-a-list") != []
     assert caveats.validate_caveats([{"code": "", "message": "x"}]) != []
@@ -95,6 +104,11 @@ def test_validate_caveats_failure_injection() -> None:
 
     missing = [item for item in items if item["code"] != "SINGLE_ROUND"]
     assert any("SINGLE_ROUND" in err for err in caveats.validate_caveats(missing))
+
+    missing_rerank = [item for item in items if item["code"] != "RERANK_ASSEMBLY_TIME_PER_ARM"]
+    assert any(
+        "RERANK_ASSEMBLY_TIME_PER_ARM" in err for err in caveats.validate_caveats(missing_rerank)
+    )
 
 
 def test_unknown_caveat_code_is_preserved_and_accepted() -> None:

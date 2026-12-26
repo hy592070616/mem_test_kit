@@ -139,7 +139,7 @@ function renderFormHtml(stateForm, choices, allTargets) {
       <button type="submit" class="primary" data-bench-submit>开始评测</button>
       <button type="button" data-bench-save-default>设为默认</button>
     </div>
-    <p class="help">精排 / 异步写入仅作用于 Agent Memory；竞品（mem0 / hy_memory / memos）不适用，已置灰。</p>
+    <p class="help">精排 / 异步写入仅作用于 Agent Memory；竞品（mem0 / hy_memory / memos）不适用，已置灰。精排是装配期开关，每臂启动时重新装配后端；异步写入开/关（add / add_async）语义等价。</p>
     <p class="formerror" data-bench-form-error role="alert"></p>
     <p class="help" data-bench-submit-status role="status"></p>
   </form>`;

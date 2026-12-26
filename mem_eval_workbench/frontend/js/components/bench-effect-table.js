@@ -16,6 +16,7 @@ export function systemLabel(system) {
 // Display labels are keyed by the machine-readable caveat code, never by message text.
 export const CAVEAT_LABELS = {
   ASYNC_WRITE_SEMANTICS_EQUIVALENT: "异步写入语义等价",
+  RERANK_ASSEMBLY_TIME_PER_ARM: "精排为装配期开关（每臂重新装配）",
   NO_HISTORICAL_COMPARABILITY: "与历史结果不可比",
   SINGLE_ROUND: "单轮采样",
   CORPUS_EXTENDED_SESSION_1_6: "语料已扩展至 session 1-6",
