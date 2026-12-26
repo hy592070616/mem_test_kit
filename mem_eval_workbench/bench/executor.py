@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from mem_eval_workbench.bench.caveats import caveats_for, concurrency_limits
 from mem_eval_workbench.bench.effect import compute_effect
 from mem_eval_workbench.bench.executor_levels import run_add_level, run_search_level
 from mem_eval_workbench.bench.executor_process import arm_counter_delta
@@ -349,7 +350,7 @@ def _probe_until_visible(
 
 
 def build_summary(params: BenchParams, report: ObjectReport) -> dict[str, Any]:
-    """Assemble the summary.json payload (16 mandatory keys + estimate + effect)."""
+    """Assemble the summary.json payload (SUMMARY_KEYS + effect + caveats + limits)."""
     bimodal = write_bimodal(report.write_stats)
     search_entries = [e for e in report.entries if e["kind"] == "search"]
     add_entries = [e for e in report.entries if e["kind"] == "add"]
@@ -422,6 +423,8 @@ def build_summary(params: BenchParams, report: ObjectReport) -> dict[str, Any]:
             "latency": dict(ss),
         },
         "effect": dict(report.effect),
+        "caveats": caveats_for(rounds=params.rounds, qa_count=report.corpus_summary.get("qa")),
+        "concurrency_limits": concurrency_limits(),
         "concurrency": [dict(e) for e in report.entries],
         "overview": {
             "series": {
