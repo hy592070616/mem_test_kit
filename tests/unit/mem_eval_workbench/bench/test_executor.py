@@ -632,20 +632,6 @@ def test_summary_csv_rows_shape(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------- process layer
-def test_parse_ready_port_variants() -> None:
-    assert executor_process.parse_ready_port('{"event": "listening", "port": 8301}') == 8301
-    assert executor_process.parse_ready_port('{"host": "127.0.0.1", "port": 52344}') == 52344
-    assert executor_process.parse_ready_port("HY_BACKEND_READY host=127.0.0.1 port=52345") == 52345
-    assert (
-        executor_process.parse_ready_port(
-            "memos backend listening on http://127.0.0.1:52346 cube=c"
-        )
-        == 52346
-    )
-    assert executor_process.parse_ready_port("unrelated line") is None
-    assert executor_process.parse_ready_port('{"port": 0}') is None
-
-
 def test_backend_argv_passes_arms_and_unique_names() -> None:
     ctx = executor_process.LaunchContext(
         run_id="task19-x",

@@ -704,7 +704,7 @@ def test_verify_ports_released_and_backend_port_discovery(tmp_path: Path, monkey
         json.dumps({"backend": {"pid": 1, "port": 8301}}), encoding="utf-8"
     )
     (run_dir / "mem0" / "backend.log").write_text(
-        '{"port": 1}\nready 127.0.0.1:8302\n', encoding="utf-8"
+        '{"port": 0}\nready 127.0.0.1:8302\n', encoding="utf-8"
     )
     assert stacks.discover_backend_ports(run_dir) == [8301, 8302]
     open_ports = {8101: True, 8301: False, 8302: False}
@@ -717,6 +717,23 @@ def test_verify_ports_released_and_backend_port_discovery(tmp_path: Path, monkey
     open_ports[8302] = True
     with pytest.raises(RuntimeError, match="8302"):
         stacks.verify_ports_released(run_dir, gateway_owned=False)
+
+
+def test_discover_backend_ports_ignores_gateway_url_in_error_log(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    (run_dir / "memos").mkdir(parents=True)
+    (run_dir / "environment.json").write_text(
+        json.dumps({"backend": {"pid": 1, "port": 8411}}), encoding="utf-8"
+    )
+    (run_dir / "memos" / "backend.log").write_text(
+        "python -m mem_eval_workbench.bench.backends.memos: error: "
+        "unrecognized arguments: --gateway-url http://127.0.0.1:8101/v1\n"
+        "memos backend listening on http://127.0.0.1:8412 cube=c\n",
+        encoding="utf-8",
+    )
+    ports = stacks.discover_backend_ports(run_dir)
+    assert ports == [8411, 8412]
+    assert 8101 not in ports
 
 
 def test_summary_effect_queries_and_legacy_single_layout(tmp_path: Path, monkeypatch) -> None:

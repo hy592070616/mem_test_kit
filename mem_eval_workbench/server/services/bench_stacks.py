@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
@@ -19,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from mem_eval.common.atomic_io import atomic_write_json
+from mem_eval_workbench.bench.executor_process import parse_ready_port
 from mem_eval_workbench.server.services import bench_runtime as runtime
 
 AM_PROJECT = "agent-memory-evaluation"
@@ -47,7 +47,6 @@ STACK_PORTS: dict[str, tuple[int, ...]] = {
 }
 BENCH_ES_URL = os.environ.get("BENCH_ES_URL", "http://127.0.0.1:9200")
 BENCH_TEMPLATE = "bench_perf_no_replica"
-_PORT_RE = re.compile(r"(?:port=|127\.0\.0\.1:)(\d+)")
 
 
 def docker_ps() -> list[dict[str, str]]:
@@ -317,9 +316,9 @@ def discover_backend_ports(run_dir: Path) -> list[int]:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        for match in _PORT_RE.finditer(text):
-            port = int(match.group(1))
-            if 0 < port < 65536:
+        for line in text.splitlines():
+            port = parse_ready_port(line)
+            if port is not None:
                 ports.add(port)
     return sorted(ports)
 

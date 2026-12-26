@@ -47,7 +47,9 @@ MEMOS_CONTAINERS = (
     "memkit-bench-memos-neo4j",
     "memkit-bench-memos-qdrant",
 )
-_READY_PORT_PATTERNS = (re.compile(r"port=(\d+)"), re.compile(r"127\.0\.0\.1:(\d+)\b"))
+_HY_READY_RE = re.compile(r"^HY_BACKEND_READY\b.*?\bport=(\d+)\b")
+_MEMOS_READY_RE = re.compile(r"^memos backend listening on http://127\.0\.0\.1:(\d+)\b")
+_EXPLICIT_READY_RE = re.compile(r"^ready\b.*?\b127\.0\.0\.1:(\d+)\b")
 _ARM_COUNTER_KEYS = ("add", "add_async", "add_max_inflight")
 
 
@@ -59,20 +61,19 @@ class BackendSpec:
     module: str
     containers: tuple[str, ...] = ()
     extra_args: tuple[str, ...] = ()
+    needs_gateway_url: bool = True
 
 
 def _unique_suffix(run_id: str, system: str) -> str:
     return f"{run_id}-{system}".replace(" ", "-")
 
 
-def _system_args(module: str, ctx: LaunchContext) -> list[str]:
+def _system_args(spec: BackendSpec, ctx: LaunchContext) -> list[str]:
     """System-specific CLI arguments every backend accepts (port 0 = ephemeral)."""
-    args = [
-        "--port",
-        "0",
-        "--gateway-url",
-        ctx.gateway_url,
-    ]
+    args = ["--port", "0"]
+    if spec.needs_gateway_url:
+        args += ["--gateway-url", ctx.gateway_url]
+    module = spec.module
     if module.endswith("agent_memory"):
         args += [
             "--run-dir",
@@ -131,7 +132,7 @@ def backend_argv(
     backend command while the executor still passes ports/arms/run dirs.
     """
     prefix = shlex.split(override) if override else [spec.python, "-m", spec.module]
-    return prefix + _system_args(spec.module, ctx)
+    return prefix + _system_args(spec, ctx)
 
 
 @dataclass
@@ -166,12 +167,24 @@ BACKEND_SPECS: dict[str, BackendSpec] = {
         python="/opt/mem_test_kit_venv/bin/python",
         module="mem_eval_workbench.bench.backends.memos",
         containers=MEMOS_CONTAINERS,
+        needs_gateway_url=False,
     ),
 }
 
 
+def _valid_port(port: int) -> int | None:
+    return port if 0 < port < 65536 else None
+
+
 def parse_ready_port(line: str) -> int | None:
-    """Extract the bound port from a backend ready line (JSON or text)."""
+    """Extract the bound port from an explicit backend ready output.
+
+    Accepted forms: JSON object with a positive integer ``port`` (agent_memory
+    and mem0), ``HY_BACKEND_READY ... port=N``, ``memos backend listening on
+    http://127.0.0.1:N ...``, and an explicit ``ready ... 127.0.0.1:N`` line.
+    Arbitrary lines that only embed a URL (such as an argparse error quoting
+    ``--gateway-url``) yield ``None``.
+    """
     text = line.strip()
     if text.startswith("{"):
         try:
@@ -180,12 +193,13 @@ def parse_ready_port(line: str) -> int | None:
             payload = None
         if isinstance(payload, dict):
             port = payload.get("port")
-            if isinstance(port, int) and port > 0:
-                return port
-    for pattern in _READY_PORT_PATTERNS:
+            if isinstance(port, int) and not isinstance(port, bool):
+                return _valid_port(port)
+        return None
+    for pattern in (_HY_READY_RE, _MEMOS_READY_RE, _EXPLICIT_READY_RE):
         match = pattern.search(text)
         if match:
-            return int(match.group(1))
+            return _valid_port(int(match.group(1)))
     return None
 
 
