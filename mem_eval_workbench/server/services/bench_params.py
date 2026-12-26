@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from mem_eval_workbench.bench.env_defaults import configured_gateway_url
 from mem_eval_workbench.bench.executor import RUN_ID_RE, TARGETS
 from mem_eval_workbench.bench.executor_stats import (
     DEFAULT_BUDGET_S,
@@ -21,7 +22,7 @@ ARM_CHOICES: dict[str, list[str]] = {
     "user": ["same_user", "per_worker_user"],
 }
 DEFAULT_ARM = {"rerank": "rerank_off", "async": "sync_add", "user": "same_user"}
-DEFAULT_GATEWAY_URL = "http://127.0.0.1:8101/v1"
+DEFAULT_GATEWAY_URL = configured_gateway_url()
 DEFAULT_BACKEND_START_TIMEOUT = 600.0
 
 
@@ -130,7 +131,7 @@ def normalize_params(payload: Mapping[str, Any]) -> dict[str, Any]:
         "visibility_cap_s": DEFAULT_VISIBILITY_CAP_S,
         "budget_seconds": DEFAULT_BUDGET_S,
         "backend_start_timeout": DEFAULT_BACKEND_START_TIMEOUT,
-        "gateway_url": DEFAULT_GATEWAY_URL,
+        "gateway_url": configured_gateway_url(),
     }
 
 

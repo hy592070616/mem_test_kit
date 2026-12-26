@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from mem_eval.common.atomic_io import atomic_write_json, file_lock
+from mem_eval_workbench.bench.env_defaults import configured_gateway_port
 from mem_eval_workbench.server.services import task_store
 from mem_eval_workbench.server.services.bench_params import RUN_ID_RE
 
@@ -32,7 +33,7 @@ STATE_LOCK_FILENAME = ".run-state.lock"
 CONTAINER_SNAPSHOT_FILENAME = "container-state-before.json"
 BENCH_LOCK_PATH = Path(os.environ.get("BENCH_LOCK_PATH", "/opt/bench/bench.lock"))
 
-GATEWAY_PORT = 8101
+GATEWAY_PORT = configured_gateway_port()
 GATEWAY_MARKER = "mem_eval_workbench.bench.gateway"
 EXECUTOR_MARKER = "mem_eval_workbench.bench.executor"
 BACKEND_MARKER = "mem_eval_workbench.bench.backends."

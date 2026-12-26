@@ -53,6 +53,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from mem_eval_workbench.bench.env_defaults import configured_gateway_port
 from mem_eval_workbench.bench.gateway_capacity import MODEL_ID, measure_gateway_capacity
 
 BIND_HOST = "127.0.0.1"
@@ -105,7 +106,7 @@ class GatewayConfig:
         source = os.environ if env is None else env
         return cls(
             embed_model=source.get("EMBED_MODEL", "/opt/models/bge-m3"),
-            port=port if port is not None else int(source.get("GATEWAY_PORT", str(DEFAULT_PORT))),
+            port=port if port is not None else configured_gateway_port(source),
             max_len=int(source.get("GATEWAY_MAX_LEN", "1024")),
             batch_max=int(source.get("GATEWAY_BATCH_MAX", "16")),
             batch_window=float(source.get("GATEWAY_BATCH_WINDOW", "0.02")),

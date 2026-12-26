@@ -572,6 +572,8 @@ def test_ensure_gateway_reuses_or_starts_with_pid_file(tmp_path: Path, monkeypat
         BACKEND_SPECS["agent_memory"].python,
         "-m",
         runtime.GATEWAY_MARKER,
+        "--port",
+        "8101",
         "--pid-file",
         str(tmp_path / "gateway.pid"),
     ]

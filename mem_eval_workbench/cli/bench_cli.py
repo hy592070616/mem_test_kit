@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from mem_eval.common.errors import ExitCode
+from mem_eval_workbench.bench.env_defaults import configured_gateway_url, configured_run_root
 from mem_eval_workbench.bench.executor import RUN_ID_RE, TARGETS
 from mem_eval_workbench.bench.executor_process import BACKEND_SPECS
 from mem_eval_workbench.bench.executor_stats import (
@@ -41,8 +42,8 @@ from mem_eval_workbench.server.services import bench_runtime as runtime
 from mem_eval_workbench.server.services import bench_stacks as stacks
 
 KIT_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_RUN_ROOT = Path("/opt/mem-eval-workbench/bench-runs")
-DEFAULT_GATEWAY_URL = "http://127.0.0.1:8101/v1"
+DEFAULT_RUN_ROOT = Path(configured_run_root())
+DEFAULT_GATEWAY_URL = configured_gateway_url()
 STOP_POLL_S = 0.2
 ARM_RERANK_CHOICES = ("rerank_off", "rerank_on")
 ARM_ASYNC_CHOICES = ("sync_add", "async_add")
@@ -56,7 +57,7 @@ def _add_run_parser(sub: argparse._SubParsersAction) -> None:
         allow_abbrev=False,
     )
     p.add_argument("--run-id", required=True)
-    p.add_argument("--run-root", type=Path, default=DEFAULT_RUN_ROOT)
+    p.add_argument("--run-root", type=Path, default=Path(configured_run_root()))
     p.add_argument("--targets", default=",".join(TARGETS))
     p.add_argument("--levels", default=",".join(str(x) for x in DEFAULT_LEVELS))
     p.add_argument("--search-seconds", type=float, default=60.0)
@@ -69,7 +70,7 @@ def _add_run_parser(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--arm-async", choices=ARM_ASYNC_CHOICES, default="sync_add")
     p.add_argument("--arm-user", choices=ARM_USER_CHOICES, default="same_user")
     p.add_argument("--corpus", type=Path, default=None)
-    p.add_argument("--gateway-url", default=DEFAULT_GATEWAY_URL)
+    p.add_argument("--gateway-url", default=configured_gateway_url())
     p.add_argument("--visibility-cap-s", type=float, default=DEFAULT_VISIBILITY_CAP_S)
     p.add_argument("--budget-seconds", type=float, default=DEFAULT_BUDGET_S)
     p.add_argument("--backend-start-timeout", type=float, default=600.0)

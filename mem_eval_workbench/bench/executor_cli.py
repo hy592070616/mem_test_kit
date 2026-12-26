@@ -23,6 +23,7 @@ from typing import Any
 from mem_eval.sut.http_client import HTTPMemorySUT
 from mem_eval_workbench.bench import corpus as corpus_module
 from mem_eval_workbench.bench.caveats import caveats_for, concurrency_limits
+from mem_eval_workbench.bench.env_defaults import configured_gateway_url, configured_run_root
 from mem_eval_workbench.bench.executor import (
     RUN_ID_RE,
     TARGETS,
@@ -54,8 +55,8 @@ from mem_eval_workbench.bench.executor_stats import (
 )
 from mem_eval_workbench.bench.resources import ResourceCollector
 
-DEFAULT_RUN_ROOT = Path("/opt/mem-eval-workbench/bench-runs")
-DEFAULT_GATEWAY_URL = "http://127.0.0.1:8101/v1"
+DEFAULT_RUN_ROOT = Path(configured_run_root())
+DEFAULT_GATEWAY_URL = configured_gateway_url()
 # AM delete_space(PURGE) 实测 ~562s@428 docs（300s 客户端超时触发 reset 失败）；
 # 末档 748-doc store 删除更久，1800s 留足余量；SLA_MS=60000 仍独立用于逐请求 SLO。
 SUT_TIMEOUT_S = 1800.0
@@ -114,9 +115,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--arm-rerank", choices=["rerank_off", "rerank_on"], default="rerank_off")
     parser.add_argument("--arm-async", choices=["sync_add", "async_add"], default="sync_add")
     parser.add_argument("--arm-user", choices=["same_user", "per_worker_user"], default="same_user")
-    parser.add_argument("--run-root", default=str(DEFAULT_RUN_ROOT))
-    parser.add_argument("--corpus", default=str(DEFAULT_RUN_ROOT / "_corpus" / "corpus.json"))
-    parser.add_argument("--gateway-url", default=DEFAULT_GATEWAY_URL)
+    run_root = Path(configured_run_root())
+    parser.add_argument("--run-root", default=str(run_root))
+    parser.add_argument("--corpus", default=str(run_root / "_corpus" / "corpus.json"))
+    parser.add_argument("--gateway-url", default=configured_gateway_url())
     parser.add_argument("--visibility-cap-s", type=float, default=DEFAULT_VISIBILITY_CAP_S)
     parser.add_argument("--budget-seconds", type=float, default=DEFAULT_BUDGET_S)
     parser.add_argument("--backend-start-timeout", type=float, default=600.0)

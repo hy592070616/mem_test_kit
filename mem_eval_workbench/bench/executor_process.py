@@ -29,9 +29,11 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from mem_eval.common.contracts.sut import PROTOCOL
+from mem_eval_workbench.bench.env_defaults import configured_gateway_url
+from mem_eval_workbench.bench.gateway_capacity import gateway_capacity_baseline
 
 KIT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_GATEWAY_URL = "http://127.0.0.1:8101/v1"
+DEFAULT_GATEWAY_URL = configured_gateway_url()
 AM_CONTAINERS = (
     "agent-memory-evaluation-redis-1",
     "agent-memory-evaluation-elasticsearch-1",
@@ -469,6 +471,7 @@ class EnvironmentRecorder:
             "gateway_url": self.gateway_url,
             "gateway_stats_start": self.stats_start,
             "gateway_stats_end": self.stats_end,
+            "gateway_capacity": gateway_capacity_baseline(),
             "adapter_info": dict(adapter_info),
             "backend": {
                 "argv": list(self.backend_argv),

@@ -11,6 +11,7 @@ threads, so it runs in any venv (torch is never imported here).
 
 from __future__ import annotations
 
+import copy
 import json
 import threading
 import time
@@ -23,6 +24,66 @@ from typing import Any
 MODEL_ID = "bge-m3"  # served model id; gateway.py re-exports it for /v1/models
 CAPACITY_LEVELS = (1, 8, 32, 64)
 CAPACITY_TEXT = "Alice met Bob at the coffee shop on Tuesday to discuss their trip plans."
+
+# Measured baseline from todo 11 (kit venv measure_gateway_capacity, levels
+# 1/8/32/64, 15 s per level, 2026-12-24T17:26:25Z). This is the single source
+# for environment.json's gateway_capacity section and the executor's RPS ladder.
+GATEWAY_CAPACITY_BASELINE: dict[str, Any] = {
+    "base_url": "http://127.0.0.1:8101",
+    "model": MODEL_ID,
+    "measured_at": "2026-12-24T17:26:25.871128+00:00",
+    "levels": {
+        "1": {
+            "concurrency": 1,
+            "requests": 48,
+            "failures": 0,
+            "duration_s": 15.111,
+            "throughput_rps": 3.177,
+            "latency_ms": {"p50": 314.275, "p95": 320.396, "max": 325.377},
+            "queue_depth": {"avg": 0.0, "max": 0, "samples": 60},
+            "server_embed_calls": 48,
+            "server_embed_batches": 48,
+        },
+        "8": {
+            "concurrency": 8,
+            "requests": 123,
+            "failures": 0,
+            "duration_s": 15.369,
+            "throughput_rps": 8.003,
+            "latency_ms": {"p50": 1015.752, "p95": 1158.421, "max": 1223.868},
+            "queue_depth": {"avg": 0.0, "max": 0, "samples": 60},
+            "server_embed_calls": 114,
+            "server_embed_batches": 114,
+        },
+        "32": {
+            "concurrency": 32,
+            "requests": 300,
+            "failures": 0,
+            "duration_s": 16.142,
+            "throughput_rps": 18.585,
+            "latency_ms": {"p50": 1712.771, "p95": 2598.01, "max": 2679.337},
+            "queue_depth": {"avg": 0.017, "max": 1, "samples": 59},
+            "server_embed_calls": 92,
+            "server_embed_batches": 92,
+        },
+        "64": {
+            "concurrency": 64,
+            "requests": 440,
+            "failures": 0,
+            "duration_s": 16.295,
+            "throughput_rps": 27.002,
+            "latency_ms": {"p50": 2237.798, "p95": 3294.188, "max": 3340.173},
+            "queue_depth": {"avg": 0.0, "max": 0, "samples": 59},
+            "server_embed_calls": 61,
+            "server_embed_batches": 61,
+        },
+    },
+}
+
+
+def gateway_capacity_baseline() -> dict[str, Any]:
+    """Deep copy of the measured gateway saturation baseline for environment.json."""
+    return copy.deepcopy(GATEWAY_CAPACITY_BASELINE)
 
 
 def _http_json(url: str, payload: bytes | None = None, timeout: float = 30.0) -> tuple[int, Any]:

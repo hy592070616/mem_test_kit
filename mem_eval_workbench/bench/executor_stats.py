@@ -12,6 +12,8 @@ import statistics
 from dataclasses import dataclass
 from typing import Any
 
+from mem_eval_workbench.bench.gateway_capacity import GATEWAY_CAPACITY_BASELINE
+
 SLA_MS = 60000.0
 JOIN_GRACE_S = 10.0
 RSS_LIMIT_MB = 12288.0
@@ -24,7 +26,10 @@ DEFAULT_VISIBILITY_CAP_S = 15.0
 # 按 400s/档均值重估 -> 4×(2006×0.83147+6×(60+400+15))=18072s(5.02h)，余量 ~10728s 覆盖
 # 4 对象 warmup（实测约 264s/对象）与波动；旧值 14400s 在实测 PURGE 耗时下不足。
 DEFAULT_BUDGET_S = 28800.0
-GATEWAY_CAPACITY_RPS = {1: 3.177, 8: 8.003, 32: 18.585, 64: 27.002}
+GATEWAY_CAPACITY_RPS: dict[int, float] = {
+    int(level): float(entry["throughput_rps"])
+    for level, entry in GATEWAY_CAPACITY_BASELINE["levels"].items()
+}
 GATEWAY_SATURATION_RATIO = 0.85
 COMPARABILITY_FIELDS = (
     "embedding",

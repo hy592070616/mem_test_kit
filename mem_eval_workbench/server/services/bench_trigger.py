@@ -21,6 +21,7 @@ from typing import Any
 from uuid import uuid4
 
 from mem_eval.common.atomic_io import file_lock
+from mem_eval_workbench.bench.env_defaults import configured_run_root
 from mem_eval_workbench.server.errors import ConflictError, InvalidPathError, NotFoundError
 from mem_eval_workbench.server.services import bench_queries, bench_stacks
 from mem_eval_workbench.server.services import bench_runtime as runtime
@@ -32,7 +33,7 @@ from mem_eval_workbench.server.services.bench_params import (
     validate_run_id,
 )
 
-RUN_ROOT = Path("/opt/mem-eval-workbench/bench-runs")
+RUN_ROOT = Path(configured_run_root())
 KIT_ROOT = runtime.KIT_ROOT
 LAUNCH_LOCK_FILENAME = ".bench-launch.lock"
 STOP_GRACE_S = 20.0

@@ -139,6 +139,8 @@ def ensure_gateway(run_dir: Path, opts: RunOptions) -> dict[str, Any]:
         BACKEND_SPECS["agent_memory"].python,
         "-m",
         runtime.GATEWAY_MARKER,
+        "--port",
+        str(port),
         "--pid-file",
         str(run_dir / "gateway.pid"),
     ]
