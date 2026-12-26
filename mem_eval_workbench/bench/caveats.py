@@ -93,9 +93,9 @@ def concurrency_limits() -> list[dict[str, str]]:
         },
         {
             "system": "mem0",
-            "source": "mem_eval_workbench/bench/backends/mem0.py:10-15,235-252,306-307",
+            "source": "mem_eval_workbench/bench/backends/mem0.py:10-17,216-283,380-384",
             "evidence": (
-                "每 handler 线程一个 Memory.from_config 客户端（threading.local），"
+                "有界 Memory.from_config 客户端池（容量 96），每请求独占借用一个、finally 归还，"
                 "同一 collection 与 user_id，无全局操作锁（仅 store 计数器走 _state_lock）"
             ),
         },

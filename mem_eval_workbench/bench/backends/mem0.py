@@ -7,12 +7,14 @@ PYTHONPATH::
         --port 18231 --gateway-url http://127.0.0.1:8101/v1 \
         --collection <bench_collection> --run-dir <dir>
 
-- One ``Memory.from_config`` client per handler thread (``threading.local``);
-  every client targets the same Qdrant collection and the same ``user_id``,
-  so concurrent add/search run in parallel on one store with no global
-  operation lock. The ``make_server`` handler threads are short-lived
-  (HTTP/1.0), so clients are created per request; ``close`` releases every
-  client created so far.
+- A bounded pool of ``Memory.from_config`` clients (capacity
+  ``CLIENT_POOL_CAPACITY``) is shared by all handler threads. Each request
+  leases one client exclusively and returns it in ``finally``; every client
+  targets the same Qdrant collection and the same ``user_id``, so concurrent
+  add/search run in parallel on one store with no global operation lock. The
+  pool grows lazily up to its cap, reuses clients across the short-lived
+  (HTTP/1.0) handler threads and closes all of them on ``close`` — one client
+  per request thread used to leak FDs until EMFILE.
 - Qdrant at 127.0.0.1:6333 with a bench-dedicated collection. The legacy
   ``bench_mem0`` collection owned by the /opt/bench stack is rejected by a
   config assertion so the two stacks can never be confused.
@@ -39,7 +41,8 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -72,6 +75,9 @@ write into them (the legacy qdrant volume is not ours to touch)."""
 FORBIDDEN_COLLECTIONS = frozenset({"bench_mem0"})
 _RESET_RESIDUE_ENV = "MEM0_BENCH_INJECT_RESET_RESIDUE"
 GET_ALL_TOP_K = 10000
+# Benchmark max concurrency is 64; 96 clients leaves headroom while staying
+# far below the service nofile limit (~2 FDs per mem0 client).
+CLIENT_POOL_CAPACITY = 96
 
 
 def validate_collection_name(name: str) -> None:
@@ -200,6 +206,83 @@ def row_to_evidence(row: Mapping[str, Any]) -> EvidenceItem:
     )
 
 
+def _close_client(client: Any) -> None:
+    try:
+        client.close()
+    except Exception:
+        logger.warning("mem0 client close failed for %r", client, exc_info=True)
+
+
+class _ClientPool:
+    """Bounded pool of Memory clients: each request leases one exclusively."""
+
+    def __init__(self, factory: Callable[[], Any], capacity: int) -> None:
+        if capacity < 1:
+            raise ValueError("mem0 client pool capacity must be positive")
+        self._factory = factory
+        self._capacity = capacity
+        self._idle: list[Any] = []
+        self._created = 0
+        self._closed = False
+        self._cond = threading.Condition()
+
+    @contextmanager
+    def lease(self) -> Iterator[Any]:
+        client = self._borrow()
+        try:
+            yield client
+        finally:
+            self._release(client)
+
+    def _borrow(self) -> Any:
+        with self._cond:
+            while True:
+                if self._closed:
+                    raise RuntimeError("mem0 client pool is closed")
+                if self._idle:
+                    return self._idle.pop()
+                if self._created < self._capacity:
+                    self._created += 1
+                    break
+                self._cond.wait()
+        try:
+            client = self._factory()
+        except BaseException:
+            with self._cond:
+                self._created -= 1
+                self._cond.notify()
+            raise
+        with self._cond:
+            closed = self._closed
+            if closed:
+                self._created -= 1
+        if closed:
+            _close_client(client)
+            raise RuntimeError("mem0 client pool is closed")
+        return client
+
+    def _release(self, client: Any) -> None:
+        with self._cond:
+            if self._closed:
+                self._created -= 1
+                close_now = True
+            else:
+                self._idle.append(client)
+                self._cond.notify()
+                close_now = False
+        if close_now:
+            _close_client(client)
+
+    def close(self) -> None:
+        with self._cond:
+            self._closed = True
+            idle, self._idle = self._idle, []
+            self._created -= len(idle)
+            self._cond.notify_all()
+        for client in idle:
+            _close_client(client)
+
+
 @dataclass
 class _StoreState:
     """Bookkeeping for one protocol store id (aliases the physical store)."""
@@ -232,24 +315,16 @@ class Mem0SUTBackend:
         self._gateway_url = gateway_url
         self._user_id = user_id
         self._history_db_path = history_db_path
-        self._local = threading.local()
-        self._clients: list[Any] = []
-        self._clients_lock = threading.Lock()
+        self._pool = _ClientPool(self._create_client, CLIENT_POOL_CAPACITY)
         self._stores: dict[str, _StoreState] = {}
         self._state_lock = threading.Lock()
-        self._mem()  # warm this thread's client now: create collection + history schema
+        with self._pool.lease():  # warm one client: create collection + history schema
+            pass
 
-    def _mem(self) -> Any:
-        """Return this thread's Memory client, creating it lazily."""
-        client = getattr(self._local, "mem", None)
-        if client is None:
-            from mem0 import Memory  # lazy: the module must import in the kit venv too
+    def _create_client(self) -> Any:
+        from mem0 import Memory  # lazy: the module must import in the kit venv too
 
-            client = Memory.from_config(self._config)
-            self._local.mem = client
-            with self._clients_lock:
-                self._clients.append(client)
-        return client
+        return Memory.from_config(self._config)
 
     def _locked_store(self, store_id: str) -> _StoreState:
         """Fetch store state; caller must hold ``_state_lock``."""
@@ -303,7 +378,8 @@ class Mem0SUTBackend:
             "llm": "none: add(infer=False) and search make no LLM call",
             "rerank": False,
             "process_model": (
-                "one Memory.from_config client per handler thread (threading.local), "
+                f"bounded pool of Memory.from_config clients (cap {CLIENT_POOL_CAPACITY}), "
+                "one client leased per request, "
                 f"same collection and user_id={self._user_id}, no global operation lock"
             ),
             "async_index": False,
@@ -322,12 +398,13 @@ class Mem0SUTBackend:
         # mem0 silently drops role="system" messages on the infer=False path;
         # the protocol event content must always land in the store.
         role = request.event.role if request.event.role != "system" else "user"
-        response = self._mem().add(
-            [{"role": role, "content": request.event.content}],
-            user_id=self._user_id,
-            metadata=event_metadata(request.event),
-            infer=False,
-        )
+        with self._pool.lease() as client:
+            response = client.add(
+                [{"role": role, "content": request.event.content}],
+                user_id=self._user_id,
+                metadata=event_metadata(request.event),
+                infer=False,
+            )
         native_ids = tuple(str(row["id"]) for row in rows_from_response(response))
         if len(native_ids) != 1:
             raise RuntimeError(
@@ -361,11 +438,12 @@ class Mem0SUTBackend:
 
     def search(self, request: SearchRequest) -> SearchResult:
         started = time.perf_counter()
-        response = self._mem().search(
-            request.question,
-            top_k=request.top_n,
-            filters={"user_id": self._user_id},
-        )
+        with self._pool.lease() as client:
+            response = client.search(
+                request.question,
+                top_k=request.top_n,
+                filters={"user_id": self._user_id},
+            )
         rows = rows_from_response(response)
         items = tuple(row_to_evidence(row) for row in rows[: request.top_n])
         wall_ms = (time.perf_counter() - started) * 1000.0
@@ -407,11 +485,12 @@ class Mem0SUTBackend:
         """
         state = self._store(store_id)
         injected = os.environ.get(_RESET_RESIDUE_ENV, "") not in ("", "0")
-        if not injected:
-            self._mem().delete_all(user_id=self._user_id)
-        remaining = rows_from_response(
-            self._mem().get_all(filters={"user_id": self._user_id}, top_k=GET_ALL_TOP_K)
-        )
+        with self._pool.lease() as client:
+            if not injected:
+                client.delete_all(user_id=self._user_id)
+            remaining = rows_from_response(
+                client.get_all(filters={"user_id": self._user_id}, top_k=GET_ALL_TOP_K)
+            )
         if remaining:
             raise RuntimeError(
                 f"reset failed: {len(remaining)} memories left for user {self._user_id!r}"
@@ -424,13 +503,7 @@ class Mem0SUTBackend:
             state.mutation_revision += 1
 
     def close(self) -> None:
-        with self._clients_lock:
-            clients, self._clients = self._clients, []
-        for client in clients:
-            try:
-                client.close()
-            except Exception:
-                logger.warning("mem0 client close failed for %r", client, exc_info=True)
+        self._pool.close()
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -492,6 +565,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 __all__ = [
+    "CLIENT_POOL_CAPACITY",
     "DEFAULT_COLLECTION",
     "DEFAULT_USER_ID",
     "FORBIDDEN_COLLECTIONS",
