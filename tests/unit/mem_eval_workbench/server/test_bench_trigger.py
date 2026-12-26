@@ -123,6 +123,7 @@ def test_params_validation_and_defaults(monkeypatch) -> None:
     assert start["arm_rerank"] == "rerank_off"
     assert start["arm_async"] == "sync_add"
     assert start["arm_user"] == "same_user"
+    assert start["budget_seconds"] == 14400.0
     nested = bench_trigger.normalize_params(
         {
             "targets": "mem0",

@@ -38,12 +38,7 @@ PROC_STAT_LINE = (
     "0 0 20 0 2 0 242400939 156364800 16997 18446744073709551615 4325376 7352253 "
     "140733812099424 0 0 0 0 16781312 16386 0 0 0 1\n"
 )
-PROC_STATUS_TEXT = (
-    "Name:\tmem-workbench\n"
-    "VmSize:\t  152700 kB\n"
-    "VmRSS:\t   68368 kB\n"
-    "Threads:\t2\n"
-)
+PROC_STATUS_TEXT = "Name:\tmem-workbench\nVmSize:\t  152700 kB\nVmRSS:\t   68368 kB\nThreads:\t2\n"
 SMAPS_ROLLUP_TEXT = (
     "00400000-7fff24e35000 ---p 00000000 00:00 0                              [rollup]\n"
     "Rss:               68368 kB\n"

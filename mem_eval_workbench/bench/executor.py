@@ -150,6 +150,8 @@ class ObjectReport:
     rss_peak: float
     raw_files: dict[str, int]
     effect: dict[str, Any]
+    resources: dict[str, Any] = field(default_factory=dict)
+    resources_gateway: dict[str, Any] = field(default_factory=dict)
 
 
 def _set_stage(harness: ObjectHarness, stage: str) -> None:
@@ -160,6 +162,34 @@ def _set_stage(harness: ObjectHarness, stage: str) -> None:
 def _rss_peak(harness: ObjectHarness) -> float:
     sampler = harness.rss_sampler
     return float(getattr(sampler, "peak", 0.0) or 0.0) if sampler is not None else 0.0
+
+
+def _final_delete(sut: Any, store_id: str | None) -> dict[str, Any]:
+    """Delete one store best-effort; the result is recorded in summary.cleanup."""
+    cleanup: dict[str, Any] = {"final_delete_ok": False, "error": None}
+    if not store_id:
+        cleanup["final_delete_ok"] = True
+        return cleanup
+    try:
+        sut.delete(store_id)
+        cleanup["final_delete_ok"] = True
+    except Exception as exc:  # noqa: BLE001 - recorded, never re-raised
+        cleanup["error"] = f"{type(exc).__name__}: {exc}"
+    return cleanup
+
+
+def _aggregate_resources(
+    harness: ObjectHarness,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Snapshot collector aggregates (resources excludes the shared gateway)."""
+    collector = getattr(harness, "collector", None)
+    if collector is None:
+        return {}, {}
+    aggregate = getattr(collector, "aggregate", None)
+    gateway = getattr(collector, "gateway_aggregate", None)
+    resources = aggregate() if callable(aggregate) else {}
+    gateway_res = gateway() if callable(gateway) else {}
+    return resources, gateway_res
 
 
 # ---------------------------------------------------------------- object flow
@@ -186,148 +216,189 @@ def run_object(
         "selection_sha256": corpus_data.get("selection_sha256"),
     }
 
-    _set_stage(harness, "warmup")
-    warm_store = store_id_for(params, "warmup")
-    sut.create(make_scope(params, warm_store))
-    probe = turns[0]
-    probe_add = timed_add(sut, make_scope(params, warm_store), "warm-probe", probe)
-    warmup_vis_ms, warmup_vis_hit = _probe_until_visible(sut, warm_store, probe, params)
-    warm_rows = [
-        {
-            "kind": "visibility_probe",
-            "dia_id": probe["dia_id"],
-            "ms": probe_add["ms"],
-            "visible_after_ms": warmup_vis_ms,
-            "hit": warmup_vis_hit,
-            "probe_top_k": params.visibility_top_k,
-        }
-    ]
-    for warm_idx, turn in enumerate(turns[1 : 1 + params.warmup_turns], start=1):
-        row = timed_add(sut, make_scope(params, warm_store), f"warm-{warm_idx}", turn)
-        warm_rows.append({"kind": "warmup_add", "dia_id": turn["dia_id"], **row})
-    recorder.jl("warmup.jsonl", warm_rows)
-    sut.delete(warm_store)
-
-    _set_stage(harness, "sequential_write")
-    seq_store = store_id_for(params, "sequential")
-    seq_scope = make_scope(params, seq_store)
-    sut.create(seq_scope)
-    write_rows = []
-    for idx, turn in enumerate(turns):
-        row = timed_add(sut, seq_scope, f"seq-{idx}", turn)
-        write_rows.append({"dia_id": turn["dia_id"], **row})
-    recorder.jl("add.jsonl", write_rows)
-    write_stats = sequential_stats(write_rows)
-
-    _set_stage(harness, "sequential_search")
-    search_rows = []
-    for qa in qa_list:
-        row = timed_search(
-            sut, seq_store, f"seq-qa-{qa['qa_idx']}", str(qa["question"]), params.top_k
-        )
-        search_rows.append({"qa_idx": qa["qa_idx"], **row})
-    recorder.jl("search.jsonl", search_rows)
-    search_stats = sequential_stats(search_rows)
-    effect = compute_effect(corpus_data, search_rows)
-
-    estimate = build_duration_estimate(
-        EstimateInput(
-            write_mean_ms=write_stats["mean"],
-            turns=len(turns),
-            levels=params.levels,
-            objects=params.objects_total,
-            search_seconds=params.search_seconds,
-            add_multiplier=params.add_multiplier,
-            purge_s_per_level=AM_PURGE_S_PER_LEVEL,
-            visibility_cap_s=params.visibility_cap_s,
-            budget_s=params.budget_s,
-        )
-    )
-    if not estimate["within_budget"]:
-        raise BudgetExceeded(
-            f"预估总时长 {estimate['estimated_total_s']:.0f}s 超出预算 "
-            f"{params.budget_s:.0f}s（duration_estimate 见 summary）"
-        )
-
-    _set_stage(harness, "concurrency")
-    entries: list[dict[str, Any]] = []
-    ladder_stops: list[dict[str, Any]] = []
-    streaks: dict[str, int] = {}
-    prev_store: str | None = seq_store
-    for level in params.levels:
-        cur_store = store_id_for(params, f"level-{level}")
-        reset_info = reset_store(sut, params, prev_store, cur_store)
-        reingest_info = reingest(sut, params, cur_store, turns)
-        vis_level_ms, vis_hit, vis_missing = visibility_gate(
-            sut, cur_store, qa_list, params.visibility_top_k, params.visibility_cap_s
-        )
-
-        gw_before = harness.gateway_stats()
-        s_entry, _ = run_search_level(sut, params, cur_store, level, questions)
-        gw_after = harness.gateway_stats()
-        s_entry["reset"] = reset_info
-        s_entry["reingest"] = reingest_info
-        s_entry["visibility_ms"] = vis_level_ms
-        s_entry["gateway_saturated"] = gateway_saturated(
-            gw_before, gw_after, level, s_entry["wall_s"]
-        )
-        if not vis_hit:
-            s_entry["invalid"] = True
-            warnings.append(f"C={level} visibility_timeout missing={vis_missing} 该档标 invalid")
-        entries.append(s_entry)
-        recorder.jl("concurrency.jsonl", [s_entry])
-
-        arm_before = harness.read_arm_counters(cur_store)
-        a_entry, _ = run_add_level(sut, params, cur_store, level, turns)
-        arm_after = harness.read_arm_counters(cur_store)
-        a_entry["reset"] = reset_info
-        a_entry["arm_counters_delta"] = arm_counter_delta(arm_before, arm_after)
-        entries.append(a_entry)
-        recorder.jl("concurrency.jsonl", [a_entry])
-
-        update_fail_streaks(streaks, {"search": s_entry, "add": a_entry})
-        reason = ladder_stop_reason(_rss_peak(harness), streaks)
-        if reason:
-            stop = {
-                "kind": "ladder_stop",
-                "after_level": level,
-                "reason": reason,
-                "rss_mb": _rss_peak(harness),
-                "consecutive_fail_levels": dict(streaks),
+    active_store: str | None = None
+    try:
+        _set_stage(harness, "warmup")
+        warm_store = store_id_for(params, "warmup")
+        sut.create(make_scope(params, warm_store))
+        active_store = warm_store
+        probe = turns[0]
+        probe_add = timed_add(sut, make_scope(params, warm_store), "warm-probe", probe)
+        warmup_vis_ms, warmup_vis_hit = _probe_until_visible(sut, warm_store, probe, params)
+        warm_rows = [
+            {
+                "kind": "visibility_probe",
+                "dia_id": probe["dia_id"],
+                "ms": probe_add["ms"],
+                "visible_after_ms": warmup_vis_ms,
+                "hit": warmup_vis_hit,
+                "probe_top_k": params.visibility_top_k,
             }
-            ladder_stops.append(stop)
-            recorder.jl("ladder_stop.jsonl", [stop])
+        ]
+        for warm_idx, turn in enumerate(turns[1 : 1 + params.warmup_turns], start=1):
+            row = timed_add(sut, make_scope(params, warm_store), f"warm-{warm_idx}", turn)
+            warm_rows.append({"kind": "warmup_add", "dia_id": turn["dia_id"], **row})
+        recorder.jl("warmup.jsonl", warm_rows)
+        sut.delete(warm_store)
+        active_store = None
+
+        _set_stage(harness, "sequential_write")
+        seq_store = store_id_for(params, "sequential")
+        seq_scope = make_scope(params, seq_store)
+        sut.create(seq_scope)
+        active_store = seq_store
+        write_rows = []
+        for idx, turn in enumerate(turns):
+            row = timed_add(sut, seq_scope, f"seq-{idx}", turn)
+            write_rows.append({"dia_id": turn["dia_id"], **row})
+        recorder.jl("add.jsonl", write_rows)
+        write_stats = sequential_stats(write_rows)
+
+        _set_stage(harness, "sequential_search")
+        search_rows = []
+        for qa in qa_list:
+            row = timed_search(
+                sut, seq_store, f"seq-qa-{qa['qa_idx']}", str(qa["question"]), params.top_k
+            )
+            search_rows.append({"qa_idx": qa["qa_idx"], **row})
+        recorder.jl("search.jsonl", search_rows)
+        search_stats = sequential_stats(search_rows)
+        effect = compute_effect(corpus_data, search_rows)
+
+        estimate = build_duration_estimate(
+            EstimateInput(
+                write_mean_ms=write_stats["mean"],
+                turns=len(turns),
+                levels=params.levels,
+                objects=params.objects_total,
+                search_seconds=params.search_seconds,
+                add_multiplier=params.add_multiplier,
+                purge_s_per_level=AM_PURGE_S_PER_LEVEL,
+                visibility_cap_s=params.visibility_cap_s,
+                budget_s=params.budget_s,
+            )
+        )
+        if not estimate["within_budget"]:
+            message = (
+                f"预估总时长 {estimate['estimated_total_s']:.0f}s 超出预算 "
+                f"{params.budget_s:.0f}s（duration_estimate 见 summary）"
+            )
+            _set_stage(harness, "maintenance")
+            cleanup = _final_delete(sut, seq_store)
+            active_store = None
+            resources, resources_gateway = _aggregate_resources(harness)
+            aborted = build_summary(
+                params,
+                ObjectReport(
+                    info=info,
+                    corpus_summary=corpus_summary,
+                    write_stats=write_stats,
+                    search_stats=search_stats,
+                    search_rows=search_rows,
+                    entries=[],
+                    ladder_stops=[],
+                    warnings=list(warnings),
+                    cleanup=cleanup,
+                    estimate=estimate,
+                    warmup_vis_ms=warmup_vis_ms,
+                    warmup_vis_hit=warmup_vis_hit,
+                    rss_peak=_rss_peak(harness),
+                    raw_files=dict(recorder.counters),
+                    effect=effect,
+                    resources=resources,
+                    resources_gateway=resources_gateway,
+                ),
+            )
+            aborted["error"] = message
+            aborted["budget_exceeded"] = True
+            raise BudgetExceeded(message, summary=aborted)
+
+        _set_stage(harness, "concurrency")
+        entries: list[dict[str, Any]] = []
+        ladder_stops: list[dict[str, Any]] = []
+        streaks: dict[str, int] = {}
+        prev_store: str | None = seq_store
+        for level in params.levels:
+            cur_store = store_id_for(params, f"level-{level}")
+            reset_info = reset_store(sut, params, prev_store, cur_store)
+            active_store = cur_store
+            reingest_info = reingest(sut, params, cur_store, turns)
+            vis_level_ms, vis_hit, vis_missing = visibility_gate(
+                sut, cur_store, qa_list, params.visibility_top_k, params.visibility_cap_s
+            )
+
+            gw_before = harness.gateway_stats()
+            s_entry, _ = run_search_level(sut, params, cur_store, level, questions)
+            gw_after = harness.gateway_stats()
+            s_entry["reset"] = reset_info
+            s_entry["reingest"] = reingest_info
+            s_entry["visibility_ms"] = vis_level_ms
+            s_entry["gateway_saturated"] = gateway_saturated(
+                gw_before, gw_after, level, s_entry["wall_s"]
+            )
+            if not vis_hit:
+                s_entry["invalid"] = True
+                warnings.append(
+                    f"C={level} visibility_timeout missing={vis_missing} 该档标 invalid"
+                )
+            entries.append(s_entry)
+            recorder.jl("concurrency.jsonl", [s_entry])
+
+            arm_before = harness.read_arm_counters(cur_store)
+            a_entry, _ = run_add_level(sut, params, cur_store, level, turns)
+            arm_after = harness.read_arm_counters(cur_store)
+            a_entry["reset"] = reset_info
+            a_entry["arm_counters_delta"] = arm_counter_delta(arm_before, arm_after)
+            entries.append(a_entry)
+            recorder.jl("concurrency.jsonl", [a_entry])
+
+            update_fail_streaks(streaks, {"search": s_entry, "add": a_entry})
+            reason = ladder_stop_reason(_rss_peak(harness), streaks)
+            if reason:
+                stop = {
+                    "kind": "ladder_stop",
+                    "after_level": level,
+                    "reason": reason,
+                    "rss_mb": _rss_peak(harness),
+                    "consecutive_fail_levels": dict(streaks),
+                }
+                ladder_stops.append(stop)
+                recorder.jl("ladder_stop.jsonl", [stop])
+                prev_store = cur_store
+                break
             prev_store = cur_store
-            break
-        prev_store = cur_store
 
-    _set_stage(harness, "maintenance")
-    cleanup: dict[str, Any] = {"final_delete_ok": False, "error": None}
-    if prev_store:
-        try:
-            sut.delete(prev_store)
-            cleanup["final_delete_ok"] = True
-        except Exception as exc:  # noqa: BLE001 - recorded, never re-raised
-            cleanup["error"] = f"{type(exc).__name__}: {exc}"
-
-    report = ObjectReport(
-        info=info,
-        corpus_summary=corpus_summary,
-        write_stats=write_stats,
-        search_stats=search_stats,
-        search_rows=search_rows,
-        entries=entries,
-        ladder_stops=ladder_stops,
-        warnings=warnings,
-        cleanup=cleanup,
-        estimate=estimate,
-        warmup_vis_ms=warmup_vis_ms,
-        warmup_vis_hit=warmup_vis_hit,
-        rss_peak=_rss_peak(harness),
-        raw_files=dict(recorder.counters),
-        effect=effect,
-    )
-    return build_summary(params, report)
+        _set_stage(harness, "maintenance")
+        cleanup = _final_delete(sut, prev_store)
+        active_store = None
+        resources, resources_gateway = _aggregate_resources(harness)
+        report = ObjectReport(
+            info=info,
+            corpus_summary=corpus_summary,
+            write_stats=write_stats,
+            search_stats=search_stats,
+            search_rows=search_rows,
+            entries=entries,
+            ladder_stops=ladder_stops,
+            warnings=warnings,
+            cleanup=cleanup,
+            estimate=estimate,
+            warmup_vis_ms=warmup_vis_ms,
+            warmup_vis_hit=warmup_vis_hit,
+            rss_peak=_rss_peak(harness),
+            raw_files=dict(recorder.counters),
+            effect=effect,
+            resources=resources,
+            resources_gateway=resources_gateway,
+        )
+        return build_summary(params, report)
+    except BudgetExceeded:
+        raise
+    except Exception as exc:
+        if active_store is not None:
+            cleanup = _final_delete(sut, active_store)
+            exc.__dict__["bench_cleanup"] = cleanup
+        raise
 
 
 def _probe_until_visible(
@@ -470,6 +541,8 @@ def build_summary(params: BenchParams, report: ObjectReport) -> dict[str, Any]:
         "warnings": warnings,
         "cleanup": dict(report.cleanup),
         "duration_estimate": dict(report.estimate),
+        "resources": dict(report.resources),
+        "resources_gateway": dict(report.resources_gateway),
         "params": {
             "levels": list(params.levels),
             "search_seconds": params.search_seconds,

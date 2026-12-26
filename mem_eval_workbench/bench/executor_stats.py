@@ -19,7 +19,9 @@ VALVE_FAIL_RATIO = 0.5
 P999_MIN_N = 1000
 DEFAULT_LEVELS = (1, 4, 8, 16, 32, 64)
 DEFAULT_VISIBILITY_CAP_S = 15.0
-DEFAULT_BUDGET_S = 8064.0  # 计划第 9 项给出的全量预算: 4 对象 x 6 档 1.45-2.24 h
+# 全量默认预算 4h：第 26 项实测 write mean 831.47ms -> 4×(2006×0.83147+1008)=10704s(2.97h)；
+# 第 9 项自身 517.24ms 样本亦得 8180s。旧值 8064s（1.45-2.24h 估算）会拒绝实测全量配置。
+DEFAULT_BUDGET_S = 14400.0
 GATEWAY_CAPACITY_RPS = {1: 3.177, 8: 8.003, 32: 18.585, 64: 27.002}
 GATEWAY_SATURATION_RATIO = 0.85
 COMPARABILITY_FIELDS = (
@@ -56,6 +58,10 @@ SUMMARY_KEYS = (
 
 class BudgetExceeded(RuntimeError):
     """Raised before the ladder when the estimated duration busts the budget."""
+
+    def __init__(self, message: str, *, summary: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.summary = summary
 
 
 def pct(values: list[float], p: float) -> float | None:

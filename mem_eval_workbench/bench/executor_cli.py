@@ -22,11 +22,13 @@ from typing import Any
 
 from mem_eval.sut.http_client import HTTPMemorySUT
 from mem_eval_workbench.bench import corpus as corpus_module
+from mem_eval_workbench.bench.caveats import caveats_for, concurrency_limits
 from mem_eval_workbench.bench.executor import (
     RUN_ID_RE,
     TARGETS,
     BenchParams,
     ObjectHarness,
+    _aggregate_resources,
     _rss_peak,
     run_object,
 )
@@ -153,6 +155,8 @@ def _run_target(
     process = BackendProcess(
         argv, log_path=object_dir / "backend.log", ready_timeout_s=args.backend_start_timeout
     )
+    collector: ResourceCollector | None = None
+    sampler: RssSampler | None = None
     try:
         try:
             port = process.start()
@@ -203,14 +207,31 @@ def _run_target(
             rss_sampler=sampler,
         )
         print(f"[executor] {system} backend ready on {backend_url}", flush=True)
-        code = _finish_object(params, corpus_data, harness, env_recorder, system)
-        sampler.stop_flag.set()
-        collector.stop()
-        samples = collector.write_raw(object_dir / "raw" / "resources.jsonl")
-        print(f"[executor] {system} resources samples={samples}", flush=True)
-        return code
+        return _finish_object(params, corpus_data, harness, env_recorder, system)
     finally:
+        if sampler is not None:
+            sampler.stop_flag.set()
+        if collector is not None and getattr(collector, "running", False):
+            collector.stop()
+            collector.write_raw(object_dir / "raw" / "resources.jsonl")
         process.stop()
+
+
+def _finalize_resources(harness: ObjectHarness, system: str) -> None:
+    """Stop samplers and write raw/resources.jsonl before summary persistence."""
+    sampler = getattr(harness, "rss_sampler", None)
+    if sampler is not None and hasattr(sampler, "stop_flag"):
+        sampler.stop_flag.set()
+    collector = getattr(harness, "collector", None)
+    if collector is None:
+        return
+    stop = getattr(collector, "stop", None)
+    if callable(stop):
+        stop()
+    write_raw = getattr(collector, "write_raw", None)
+    if callable(write_raw):
+        samples = write_raw(harness.out_dir / "raw" / "resources.jsonl")
+        print(f"[executor] {system} resources samples={samples}", flush=True)
 
 
 def _finish_object(
@@ -225,12 +246,30 @@ def _finish_object(
         summary = run_object(params, corpus_data, harness)
     except BudgetExceeded as exc:
         print(f"[executor] {system} {exc}", file=sys.stderr)
-        _write_aborted_summary(params, harness, str(exc), budget=True)
+        _finalize_resources(harness, system)
+        _write_aborted_summary(
+            params,
+            harness,
+            str(exc),
+            budget=True,
+            partial=getattr(exc, "summary", None),
+        )
         return 2
     except Exception as exc:  # noqa: BLE001 - fatal object error -> summary + exit 3
         print(f"[executor] {system} 失败: {type(exc).__name__}: {exc}", file=sys.stderr)
-        _write_aborted_summary(params, harness, f"{type(exc).__name__}: {exc}", budget=False)
+        _finalize_resources(harness, system)
+        cleanup = getattr(exc, "bench_cleanup", None)
+        _write_aborted_summary(
+            params,
+            harness,
+            f"{type(exc).__name__}: {exc}",
+            budget=False,
+            partial={"cleanup": cleanup} if cleanup is not None else None,
+        )
         return 3
+    _finalize_resources(harness, system)
+    if harness.collector is not None:
+        summary["resources"], summary["resources_gateway"] = _aggregate_resources(harness)
     env_recorder.snapshot_end()
     info = dict(harness.sut.describe() or {})
     (out_dir / "environment.json").write_text(
@@ -254,8 +293,10 @@ def _write_aborted_summary(
     error: str,
     *,
     budget: bool,
+    partial: Mapping[str, Any] | None = None,
 ) -> None:
-    summary = {
+    warning = f"run aborted: {error}"
+    summary: dict[str, Any] = {
         "system": params.system,
         "version": "unknown",
         "run_id": params.run_id,
@@ -271,15 +312,43 @@ def _write_aborted_summary(
         "overview": {},
         "ladder_stop": None,
         "rss_mb_peak": _rss_peak(harness),
-        "warnings": [f"run aborted: {error}"],
+        "warnings": [warning],
         "cleanup": {"final_delete_ok": False, "error": error},
         "duration_estimate": {},
+        "caveats": caveats_for(rounds=params.rounds),
+        "concurrency_limits": concurrency_limits(),
+        "effect": {"effect_unavailable": True, "reason": warning},
         "error": error,
         "budget_exceeded": budget,
     }
-    (harness.out_dir / "summary.json").write_text(
+    if partial:
+        warnings = [warning, *(partial.get("warnings") or [])]
+        summary.update(partial)
+        summary["warnings"] = warnings
+        summary["caveats"] = partial.get("caveats") or summary["caveats"]
+        summary["concurrency_limits"] = (
+            partial.get("concurrency_limits") or summary["concurrency_limits"]
+        )
+        summary["error"] = error
+        summary["budget_exceeded"] = budget
+    collector = getattr(harness, "collector", None)
+    if collector is not None and callable(getattr(collector, "aggregate", None)):
+        summary["resources"], summary["resources_gateway"] = _aggregate_resources(harness)
+    else:
+        summary.setdefault("resources", {})
+        summary.setdefault("resources_gateway", {})
+    out_dir = harness.out_dir
+    (out_dir / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8"
     )
+    resource_rows = (
+        collector.csv_rows(params.system)
+        if collector is not None and callable(getattr(collector, "csv_rows", None))
+        else []
+    )
+    rows = summary_csv_rows(params.system, summary, resource_rows)
+    with (out_dir / "summary.csv").open("w", encoding="utf-8", newline="") as handle:
+        csv.writer(handle).writerows(rows)
 
 
 def _count_targets(targets_raw: str) -> int:

@@ -81,7 +81,7 @@ def _opts(tmp_path: Path, **overrides: Any) -> bench_child.RunOptions:
         "gateway_url": "http://127.0.0.1:8101/v1",
         "corpus": tmp_path / "_corpus" / "corpus.json",
         "visibility_cap_s": 15.0,
-        "budget_seconds": 8064.0,
+        "budget_seconds": 14400.0,
         "backend_start_timeout": 10.0,
         "kit_root": bench_trigger.KIT_ROOT,
     }
