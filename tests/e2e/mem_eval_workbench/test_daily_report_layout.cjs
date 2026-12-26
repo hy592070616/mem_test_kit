@@ -324,7 +324,7 @@ rows = [
 ]
 print(render_daily_trend_html({"period": "weekly", "primary_rows": rows, "archived_rows": []}))
 `], {cwd: root, env: {...process.env, PYTHONPATH: root}, encoding: "utf8"});
-  const browser = await chromium.launch({channel: "chrome"});
+  const browser = await chromium.launch({channel: process.env.PLAYWRIGHT_CHANNEL || "chrome"});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport: {width: 1440, height: 900}});
   await page.setContent(html, {waitUntil: "domcontentloaded"});
