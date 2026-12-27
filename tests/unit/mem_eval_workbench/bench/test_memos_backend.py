@@ -20,6 +20,14 @@ from mem_eval_workbench.bench.backends import memos
 
 STORE_ID = "a" * 64
 
+# Real MemOS 2.0.36 filter-mode delete response: graph nodes are removed, then
+# the NaiveMemCube.pref_mem AttributeError makes the handler report failure.
+MEMOS_FAILURE_DELETE_RESPONSE = {
+    "code": 200,
+    "message": "Failed to delete memories",
+    "data": {"status": "failure"},
+}
+
 
 class FakeTransport:
     """Records MemOS/Qdrant POSTs and returns canned per-path responses.
@@ -514,7 +522,12 @@ def test_delete_runs_full_reset_and_passes_assertions() -> None:
 
 def test_delete_fails_when_memos_full_scan_not_zero() -> None:
     residual = search_body([mem_item("m9", "leftover", {"dia_id": "D1:9"})])
-    transport = FakeTransport(memos_responses={"/product/get_memory": residual})
+    transport = FakeTransport(
+        memos_responses={
+            "/product/delete_memory": MEMOS_FAILURE_DELETE_RESPONSE,
+            "/product/get_memory": residual,
+        }
+    )
     backend = make_backend(transport)
     backend.create(_scope())
     with pytest.raises(memos.MemOSError, match="memories remain"):
@@ -523,25 +536,37 @@ def test_delete_fails_when_memos_full_scan_not_zero() -> None:
     assert paths.index("/product/delete_memory") < paths.index("/product/get_memory")
 
 
-def test_delete_raises_on_failed_delete_status() -> None:
-    failure = {
-        "code": 200,
-        "message": "Failed to delete memories",
-        "data": {"status": "failure"},
-    }
-    transport = FakeTransport(memos_responses={"/product/delete_memory": failure})
+def test_delete_succeeds_on_memos_failure_status_when_state_clean() -> None:
+    empty_body = {"code": 200, "data": {"text_mem": [{"memories": [], "total_nodes": 0}]}}
+    transport = FakeTransport(
+        memos_responses={
+            "/product/delete_memory": MEMOS_FAILURE_DELETE_RESPONSE,
+            "/product/get_memory": empty_body,
+        }
+    )
     backend = make_backend(transport)
     backend.create(_scope())
-    with pytest.raises(memos.MemOSError, match="delete_memory failed"):
-        backend.delete(STORE_ID)
+    backend.delete(STORE_ID)
     paths = [path for path, _ in transport.memos_calls]
-    assert "/product/get_memory" not in paths
-    assert transport.qdrant_calls == []
+    delete_index = paths.index("/product/delete_memory")
+    get_indexes = [index for index, path in enumerate(paths) if path == "/product/get_memory"]
+    assert get_indexes
+    assert delete_index < min(get_indexes)
+    assert len(get_indexes) == 2
+    qdrant_paths = [path for path, _ in transport.qdrant_calls]
+    assert "/collections/neo4j_vec_db/points/delete?wait=true" in qdrant_paths
+    assert "/collections/neo4j_vec_db/points/count" in qdrant_paths
 
 
 def test_delete_fails_when_qdrant_points_remain() -> None:
     empty_body = {"code": 200, "data": {"text_mem": [{"memories": [], "total_nodes": 0}]}}
-    transport = FakeTransport(memos_responses={"/product/get_memory": empty_body}, qdrant_count=3)
+    transport = FakeTransport(
+        memos_responses={
+            "/product/delete_memory": MEMOS_FAILURE_DELETE_RESPONSE,
+            "/product/get_memory": empty_body,
+        },
+        qdrant_count=3,
+    )
     backend = make_backend(transport)
     backend.create(_scope())
     with pytest.raises(memos.MemOSError, match="qdrant points remain"):
@@ -550,7 +575,12 @@ def test_delete_fails_when_qdrant_points_remain() -> None:
 
 def test_delete_fails_when_count_endpoint_nonzero() -> None:
     empty_scan = {"code": 200, "data": {"text_mem": [{"memories": [], "total_nodes": 4}]}}
-    transport = FakeTransport(memos_responses={"/product/get_memory": empty_scan})
+    transport = FakeTransport(
+        memos_responses={
+            "/product/delete_memory": MEMOS_FAILURE_DELETE_RESPONSE,
+            "/product/get_memory": empty_scan,
+        }
+    )
     backend = make_backend(transport)
     backend.create(_scope())
     with pytest.raises(memos.MemOSError, match="total_nodes"):

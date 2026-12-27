@@ -496,13 +496,13 @@ class MemOSBackend:
 
     def _reset_data(self) -> None:
         """Reset: filter-mode delete_memory (cube+user), Qdrant delete, assert 0."""
-        body = self._memos_post(
+        # MemOS 2.0.36 filter-mode deletes the graph nodes, then raises
+        # NaiveMemCube.pref_mem AttributeError and returns status=failure; the
+        # post-delete state assertions below are authoritative.
+        self._memos_post(
             "/product/delete_memory",
             build_delete_memory_payload(self.config.cube, self.config.user_id),
         )
-        status = _response_data(body).get("status")
-        if status is not None and status != "success":
-            raise MemOSError(f"delete_memory failed: status={status}: {body.get('message')}")
         self._qdrant_post(
             f"/collections/{QDRANT_COLLECTION}/points/delete?wait=true",
             {"filter": build_qdrant_user_filter(self.config.cube, self.config.user_id)},
