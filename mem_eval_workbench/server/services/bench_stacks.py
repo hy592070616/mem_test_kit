@@ -45,6 +45,10 @@ STACK_PORTS: dict[str, tuple[int, ...]] = {
     "mem0": (6333,),
     "memos": (8000, 6335),
 }
+STACK_HTTP_READY: dict[str, tuple[str, ...]] = {
+    "mem0": ("http://127.0.0.1:6333/collections",),
+    "memos": ("http://127.0.0.1:8000/health", "http://127.0.0.1:6335/collections"),
+}
 BENCH_ES_URL = os.environ.get("BENCH_ES_URL", "http://127.0.0.1:9200")
 BENCH_TEMPLATE = "bench_perf_no_replica"
 
@@ -243,6 +247,28 @@ def wait_ports(ports: Sequence[int], *, timeout: float = 300.0) -> None:
         runtime.sleep(1.0)
 
 
+def wait_http(urls: Sequence[str], *, timeout: float = 300.0) -> None:
+    """Poll until every URL returns HTTP 2xx or raise after ``timeout``."""
+    pending = [str(url) for url in urls]
+    deadline = runtime.monotonic() + timeout
+    while pending:
+        still_pending: list[str] = []
+        for url in pending:
+            try:
+                with urllib.request.urlopen(url, timeout=5.0) as response:
+                    ok = 200 <= int(response.status) < 300
+            except OSError:
+                ok = False
+            if not ok:
+                still_pending.append(url)
+        pending = still_pending
+        if not pending:
+            return
+        if runtime.monotonic() >= deadline:
+            raise RuntimeError(f"栈 HTTP 未就绪: {pending}")
+        runtime.sleep(1.0)
+
+
 def isolate_for_object(
     system: str,
     run_dir: Path,
@@ -288,6 +314,9 @@ def isolate_for_object(
         )
         actions.append(f"up:{target}")
         wait_ports(STACK_PORTS[target], timeout=wait_timeout)
+        ready_urls = STACK_HTTP_READY.get(target)
+        if ready_urls:
+            wait_http(ready_urls, timeout=wait_timeout)
         actions.append(f"ready:{target}")
     return actions
 

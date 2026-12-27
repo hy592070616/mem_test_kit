@@ -632,9 +632,11 @@ def test_compose_argv_restore_isolation_and_es_template(tmp_path: Path, monkeypa
     monkeypatch.setattr(stacks, "docker_ps", lambda: rows)
     monkeypatch.setattr(stacks, "docker_names", lambda **kw: [])
     waits: list[tuple[int, ...]] = []
+    http_waits: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         stacks, "wait_ports", lambda ports, timeout=300.0: waits.append(tuple(ports))
     )
+    monkeypatch.setattr(stacks, "wait_http", lambda urls, timeout=300.0: http_waits.append(urls))
     calls.clear()
     actions = stacks.isolate_for_object("mem0", run_dir, kit_root=tmp_path)
     assert calls == [
@@ -643,6 +645,7 @@ def test_compose_argv_restore_isolation_and_es_template(tmp_path: Path, monkeypa
         ("mem0", "up", None),
     ]
     assert waits == [(6333,)]
+    assert http_waits == [("http://127.0.0.1:6333/collections",)]
     assert actions == ["stop:agent_memory", "stop:memos", "up:mem0", "ready:mem0"]
 
     calls.clear()
