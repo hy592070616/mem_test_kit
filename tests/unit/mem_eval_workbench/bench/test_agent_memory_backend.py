@@ -657,3 +657,23 @@ def test_describe_per_worker_user_format(tmp_path: Path) -> None:
     backend, _ = _backend(tmp_path, arm_user=PER_WORKER_USER)
     description = dict(backend.describe())
     assert description["per_worker_user_request_id_format"] == "<user_tag>:<request_id>"
+
+
+def test_describe_reports_comparability_fields(tmp_path: Path) -> None:
+    backend, _ = _backend(tmp_path)
+    description = dict(backend.describe())
+    for key in (
+        "embedding",
+        "llm",
+        "rerank",
+        "process_model",
+        "async_index",
+        "vector_store",
+        "retrieval_api",
+        "write_api",
+    ):
+        assert key in description, f"describe() lost comparability field {key}"
+        assert description[key] not in (None, "", "unknown")
+    assert description["rerank"] is False
+    assert description["async_index"] is False
+    assert "milvus" in str(description["vector_store"]).lower()

@@ -354,6 +354,22 @@ class AgentMemoryBackend:
         return {
             "backend": "agent_memory",
             **am_commit_info(),
+            "embedding": "bge-m3 via shared bench gateway, 1024 dims",
+            "llm": (
+                "gateway deterministic chat stub; classifier=keyword, add infer=false, "
+                "fast path issues no chat calls"
+            ),
+            "rerank": self._options.arm_rerank == "rerank_on",
+            "process_model": (
+                "backend subprocess in AM venv (jiuwen_memory SDK) + redis/elasticsearch/milvus"
+            ),
+            "async_index": self._options.arm_async == ASYNC_ADD,
+            "vector_store": "milvus (3 bench-prefixed collections, COSINE, dim 1024)",
+            "retrieval_api": "AgentMemoryApi.search(question, Context(scope), top_k)",
+            "write_api": (
+                "AgentMemoryApi.add/add_async(content, Scope, "
+                "system_metadata={infer:'false'}, user_metadata={dia_id,session})"
+            ),
             "arms": {
                 "rerank": self._options.arm_rerank,
                 "async": self._options.arm_async,

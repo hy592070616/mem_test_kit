@@ -242,6 +242,8 @@ class HyMemorySUT:
                 f"dims={EMBEDDING_DIMS}, sdk embedding cache disabled"
             ),
             "llm": "unused in lite mode (LLM env points at the gateway stub)",
+            "async_index": False,
+            "vector_store": "embedded chromadb under MEMORY_DATA_DIR",
             "data_dir": str(Path(self._config.data_dir).resolve()),
             "user_id": self._config.user_id,
             "write_api": "HyMemoryClient.add(text, user_id=..., meta={'dia_id': ...})",

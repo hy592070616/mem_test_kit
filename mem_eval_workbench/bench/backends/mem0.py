@@ -383,6 +383,10 @@ class Mem0SUTBackend:
                 f"same collection and user_id={self._user_id}, no global operation lock"
             ),
             "async_index": False,
+            "vector_store": (
+                f"qdrant @ {QDRANT_HOST}:{QDRANT_PORT}, collection {self._collection}, "
+                f"on_disk, dim {EMBED_DIM}"
+            ),
             "retrieval_api": "Memory.search(query, top_k=k, filters={'user_id': ...})",
             "write_api": "Memory.add(messages, user_id=..., metadata={dia_id...}, infer=False)",
             "reset_api": "Memory.delete_all(user_id=...) + get_all zero assertion",

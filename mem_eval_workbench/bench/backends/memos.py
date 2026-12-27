@@ -344,6 +344,7 @@ class MemOSBackend:
             "rerank": "disabled in search request (rerank=false)",
             "process_model": "backend subprocess in kit venv (requests) + MemOS API container",
             "async_index": False,
+            "vector_store": "qdrant (neo4j_vec_db, 1024 dims) + neo4j text graph",
             "retrieval_api": "POST /product/search (mode=fast)",
             "write_api": "POST /product/add (async_mode=sync, mode=fast, info.dia_id)",
             "dia_id": "request-level info flattened into metadata; read metadata['dia_id']",
