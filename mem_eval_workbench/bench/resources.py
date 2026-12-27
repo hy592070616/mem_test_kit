@@ -126,6 +126,7 @@ class ResourceCollector:
         self._intervals = {layer: value for layer, value in pairs}
         self._stage = "warmup"
         self._stop_event = threading.Event()
+        self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self._sample_cond = threading.Condition(threading.RLock())
         self._samples: list[dict[str, Any]] = []
@@ -185,11 +186,12 @@ class ResourceCollector:
         self._thread.start()
 
     def set_stage(self, stage: str) -> None:
-        """Tag subsequent samples with ``stage`` (warmup, sequential_write, ...)."""
+        """Tag subsequent samples with ``stage`` and wake the sampler for an immediate sample."""
         value = str(stage).strip()
         if not value:
             raise ValueError("stage must be a non-empty string")
         self._stage = value
+        self._wake.set()
 
     def stop(self) -> None:
         """Stop the sampler thread and wait for it to exit."""
@@ -197,6 +199,7 @@ class ResourceCollector:
         if thread is None:
             return
         self._stop_event.set()
+        self._wake.set()
         if thread.is_alive():
             thread.join(timeout=10.0)
         self._thread = None
@@ -265,6 +268,12 @@ class ResourceCollector:
         next_due = {layer: 0.0 for layer in LAYERS}
         try:
             while not self._stop_event.is_set():
+                if self._wake.is_set():
+                    self._wake.clear()
+                    for layer in LAYERS:
+                        self._sample_layer(layer)
+                    now = time.monotonic()
+                    next_due = {layer: now + self._intervals[layer] for layer in LAYERS}
                 for layer in LAYERS:
                     if self._stop_event.is_set():
                         break
@@ -273,7 +282,9 @@ class ResourceCollector:
                         next_due[layer] = time.monotonic() + self._intervals[layer]
                 wait_s = min(next_due.values()) - time.monotonic()
                 if wait_s > 0:
-                    self._stop_event.wait(wait_s)
+                    self._wake.wait(wait_s)
+            for layer in LAYERS:
+                self._sample_layer(layer)
         finally:
             self._thread_cpu_s = time.thread_time() - started_cpu
 

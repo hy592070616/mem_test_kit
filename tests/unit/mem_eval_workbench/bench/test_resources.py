@@ -332,3 +332,28 @@ def test_sampler_thread_not_in_timing_path() -> None:
         assert "_run" in seen_sampler_frames
     finally:
         collector.stop()
+
+
+@pytest.mark.skipif(not Path("/proc/stat").exists(), reason="procfs required")
+def test_stage_switch_samples_new_stage_without_waiting_for_interval() -> None:
+    collector = ResourceCollector(
+        process_interval=60.0,
+        system_interval=60.0,
+        container_interval=60.0,
+    )
+    collector.start("warmup", target_pids={"self": os.getpid()})
+    try:
+        assert collector.wait_for_samples(
+            lambda s: any(x["layer"] == "process" and x["stage"] == "warmup" for x in s)
+        )
+        collector.set_stage("maintenance")
+        assert collector.wait_for_samples(
+            lambda s: (
+                any(x["layer"] == "process" and x["stage"] == "maintenance" for x in s)
+                and any(x["layer"] == "system" and x["stage"] == "maintenance" for x in s)
+            ),
+            timeout=2.0,
+        ), "stage switch must wake the sampler instead of waiting a full interval"
+    finally:
+        collector.stop()
+    assert any(s["layer"] == "process" and s["stage"] == "maintenance" for s in collector.samples())
