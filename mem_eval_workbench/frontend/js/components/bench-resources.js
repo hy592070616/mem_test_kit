@@ -108,10 +108,10 @@ function renderLayer(layer, layerData) {
   const note = LAYER_NOTES[layer]
     ? `<p class="help" style="margin:2px 0 6px">${escapeHTML(LAYER_NOTES[layer])}</p>`
     : "";
-  return `<div data-resource-layer="${escapeHTML(layer)}" style="margin:8px 0 12px">
-    <h3 style="margin:6px 0">${escapeHTML(label)}</h3>
+  return `<details data-resource-layer="${escapeHTML(layer)}" style="margin:8px 0 12px">
+    <summary style="cursor:pointer"><strong>${escapeHTML(label)}</strong></summary>
     ${note}${stages}
-  </div>`;
+  </details>`;
 }
 
 function collectGateway(summary, systems, order) {
@@ -133,8 +133,10 @@ function renderGateway(blocks) {
     .map(({ source, label, data }) => {
       const stages = renderStages("process", data);
       if (!stages) return "";
-      const heading = label ? `<h4 style="margin:4px 0">${escapeHTML(label)}</h4>` : "";
-      return `<div data-resource-gateway-source="${escapeHTML(source)}" style="margin:6px 0 10px">${heading}${stages}</div>`;
+      return `<details data-resource-gateway-source="${escapeHTML(source)}" style="margin:6px 0 10px">
+        <summary style="cursor:pointer">${escapeHTML(label || source)} · 共享网关分阶段资源</summary>
+        <div style="margin-top:6px">${stages}</div>
+      </details>`;
     })
     .filter(Boolean)
     .join("");
@@ -174,10 +176,10 @@ export function renderResources(summary, targets) {
       .filter(Boolean)
       .join("");
     if (!layerHtml) continue;
-    blocks.push(`<section data-resource-system="${escapeHTML(sys)}" style="margin:10px 0 16px">
-      <h3 style="margin:8px 0">${escapeHTML(systemLabel(sys))}</h3>
-      ${layerHtml}
-    </section>`);
+    blocks.push(`<details data-resource-system="${escapeHTML(sys)}" style="margin:8px 0 10px">
+      <summary style="cursor:pointer"><strong>${escapeHTML(systemLabel(sys))}</strong> · 三层资源详情（process / container / system）</summary>
+      <div style="margin-top:6px">${layerHtml}</div>
+    </details>`);
   }
 
   const gateway = renderGateway(collectGateway(doc, systems, order));
