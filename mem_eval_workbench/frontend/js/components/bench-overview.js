@@ -178,11 +178,15 @@ function renderOverviewRows(rows) {
   return rows
     .map((row, index) => {
       const flags = [];
-      if (row.invalidCount > 0) flags.push(`<small data-overview-flag="invalid">${row.invalidCount} 档无效</small>`);
-      if (row.gatewaySaturatedCount > 0) {
-        flags.push(`<small data-overview-flag="gateway_saturated">${row.gatewaySaturatedCount} 档网关饱和</small>`);
+      if (row.invalidCount > 0) {
+        flags.push(`<small data-overview-flag="invalid" style="display:block">${row.invalidCount} 档无效</small>`);
       }
-      if (row.effectUnavailable) flags.push('<small data-overview-flag="effect_unavailable">效果不可用</small>');
+      if (row.gatewaySaturatedCount > 0) {
+        flags.push(`<small data-overview-flag="gateway_saturated" style="display:block">${row.gatewaySaturatedCount} 档网关饱和</small>`);
+      }
+      if (row.effectUnavailable) {
+        flags.push('<small data-overview-flag="effect_unavailable" style="display:block">效果不可用</small>');
+      }
       const cells = OVERVIEW_COLUMNS.map((column) => {
         const value = row.values[column.key];
         const valueAttr = value == null ? "" : ` data-value="${escapeHTML(String(value))}"`;
@@ -191,7 +195,7 @@ function renderOverviewRows(rows) {
         return `<td class="num" data-overview-metric="${column.key}"${valueAttr}>${marked ? `<strong data-best="true">${html}</strong>` : html}</td>`;
       }).join("");
       return `<tr data-overview-row data-overview-system="${escapeHTML(row.system)}">
-        <th scope="row" class="col-fit">${escapeHTML(systemLabel(row.system))}${row.version ? ` <small>${escapeHTML(row.version)}</small>` : ""}${flags.join("")}</th>${cells}
+        <th scope="row" class="col-fit">${escapeHTML(systemLabel(row.system))}${row.version ? `<small class="muted" style="display:block">${escapeHTML(row.version)}</small>` : ""}${flags.join("")}</th>${cells}
       </tr>`;
     })
     .join("");
@@ -254,7 +258,7 @@ export function renderBenchOverview(summary, effectDoc) {
     ? `<div class="tablewrap"><table>
         <thead><tr>
           <th scope="col" class="col-fit">对象</th>
-          ${OVERVIEW_COLUMNS.map((column) => `<th scope="col" class="num">${escapeHTML(column.label)}</th>`).join("")}
+          ${OVERVIEW_COLUMNS.map((column) => `<th scope="col" class="num" style="white-space:normal">${escapeHTML(column.label)}</th>`).join("")}
         </tr></thead>
         <tbody>${renderOverviewRows(rows)}</tbody>
       </table></div>`
