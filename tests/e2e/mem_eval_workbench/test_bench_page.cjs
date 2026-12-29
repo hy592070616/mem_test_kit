@@ -176,7 +176,8 @@ async function openBench(t) {
 
 test("bench page renders chart series, metric switch, effect rows, and disabled competitor switches", async t => {
   const {page} = await openBench(t);
-  assert.match(await page.title(), /并发评测/);
+  assert.match(await page.title(), /并发与延迟评测/);
+  assert.match(await page.locator('[data-nav="bench"]').textContent(), /并发与延迟评测/);
   assert.equal(await page.locator("[data-bench-active-idle]").count(), 1);
 
   const chart = page.locator("[data-bench-chart]");
@@ -250,6 +251,54 @@ test("bench form POSTs /api/bench/runs and reflects HTTP 202", async t => {
   if (process.env.BENCH_PAGE_SHOT) {
     await page.screenshot({path: process.env.BENCH_PAGE_SHOT, fullPage: true});
   }
+});
+
+test("bench report leads with cross-system overview before chart, effect, ladder and form", async t => {
+  const {page} = await openBench(t);
+  const overview = page.locator("[data-bench-overview]");
+  await overview.waitFor();
+  const rows = overview.locator("[data-overview-row]");
+  assert.equal(await rows.count(), 4);
+  assert.deepEqual(await rows.evaluateAll(els => els.map(el => el.dataset.overviewSystem)), targets);
+
+  const agentRow = overview.locator('[data-overview-row][data-overview-system="agent_memory"]');
+  assert.match(await agentRow.locator('[data-overview-metric="search_peak_throughput"]').textContent(), /^50\.00/);
+  assert.equal(await agentRow.locator('[data-overview-metric="search_p95"]').textContent(), "20.00");
+  assert.equal(await agentRow.locator('[data-overview-metric="add_p95"]').textContent(), "60.00");
+  assert.equal(await agentRow.locator('[data-overview-metric="recall@10"]').textContent(), "0.8000");
+  assert.equal(await agentRow.locator('[data-overview-metric="ndcg@10"]').textContent(), "0.7500");
+  assert.equal(await agentRow.locator('[data-overview-metric="rss_peak_mb"]').textContent(), "200.0 MiB");
+  const memosRow = overview.locator('[data-overview-row][data-overview-system="memos"]');
+  assert.equal(await memosRow.locator('[data-overview-metric="search_p95"]').textContent(), "80.00");
+  assert.equal(await agentRow.locator('[data-best="true"]').count() > 0, true);
+
+  const order = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll("*")];
+    const pos = sel => nodes.indexOf(document.querySelector(sel));
+    return {
+      overviewBeforeChart: pos("[data-bench-overview]") > -1 && pos("[data-bench-overview]") < pos("[data-bench-chart]"),
+      chartBeforeEffect: pos("[data-bench-chart]") < pos("[data-bench-effect-mount]"),
+      effectBeforeLadder: pos("[data-bench-effect-mount]") < pos("[data-bench-ladder]"),
+      detailBeforeForm: pos("[data-bench-detail-panel]") < pos("[data-bench-form]"),
+      formBeforeRuns: pos("[data-bench-form]") < pos("[data-bench-runs-panel]"),
+    };
+  });
+  assert.deepEqual(order, {
+    overviewBeforeChart: true, chartBeforeEffect: true, effectBeforeLadder: true,
+    detailBeforeForm: true, formBeforeRuns: true,
+  });
+
+  const ladders = page.locator("[data-bench-ladder-system]");
+  assert.equal(await ladders.count(), 4);
+  assert.deepEqual(await ladders.evaluateAll(els => els.map(el => el.dataset.benchLadderSystem)), targets);
+
+  const rankRows = page.locator("[data-bench-rank-chart] [data-rank-row]");
+  assert.equal(await rankRows.count(), 4);
+  assert.equal(
+    await page.locator('[data-rank-row][data-system="agent_memory"] [data-rank-bucket="1"]').getAttribute("data-count"),
+    "5",
+  );
+  assert.equal(await page.locator("[data-bench-session-rank] [data-effect-session-rank-row]").count(), 4);
 });
 
 test("bench page renders three-layer resource metrics and shared gateway", async t => {

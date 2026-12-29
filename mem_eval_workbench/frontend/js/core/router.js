@@ -24,7 +24,7 @@ const NAV_TITLES = {
   environments: "环境管理",
   storage: "记忆检视",
   daily: "评测趋势",
-  bench: "并发评测",
+  bench: "并发与延迟评测",
 };
 
 export function parseHashRoute(rawHash) {

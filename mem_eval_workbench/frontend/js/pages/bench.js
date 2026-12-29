@@ -1,11 +1,11 @@
-// Bench page (#/bench): per-run params form, live progress, run list, chart, effect & caveats.
+// Bench page (#/bench): live progress, report-first results, per-run params form and run list.
 import { api } from "../core/api.js";
 import { header, notify } from "../core/dom.js";
 import { escapeHTML, formatElapsedSeconds, time } from "../core/format.js";
 import { getMain, scheduleVisiblePoll, state } from "../core/state.js";
 import { mountBenchChart } from "../components/bench-chart.js";
-import { renderBenchCaveats, renderEffectTable, systemLabel } from "../components/bench-effect-table.js";
-import { renderResources } from "../components/bench-resources.js";
+import { statusBadge, systemLabel } from "../components/bench-effect-table.js";
+import { renderBenchReport } from "../components/bench-report.js";
 
 const SAVED_DEFAULTS_KEY = "mem_eval.bench.defaults";
 const POLL_MS = 4000;
@@ -24,22 +24,6 @@ const ARM_LABELS = {
   same_user: "同 user（same_user）",
   per_worker_user: "按 worker 分 user（per_worker_user）",
 };
-const STATUS_LABELS = {
-  idle: "空闲",
-  starting: "启动中",
-  running: "运行中",
-  stopping: "停止中",
-  stopped: "已停止",
-  succeeded: "已完成",
-  failed: "失败",
-  stale: "状态过期",
-};
-
-function statusBadge(status) {
-  const key = String(status || "");
-  return `<span class="badge ${escapeHTML(key)}">${escapeHTML(STATUS_LABELS[key] || key || "—")}</span>`;
-}
-
 function armSummary(arm) {
   if (!arm || typeof arm !== "object") return "—";
   return `精排 ${arm.rerank || "—"} · 异步 ${arm.async || "—"} · user ${arm.user || "—"}`;
@@ -207,7 +191,7 @@ export async function benchPage(gen, query, defaultsP, opts = {}) {
     ]);
   } catch (err) {
     if (err?.name === "AbortError" || gen !== state.generation) return;
-    main.innerHTML = header("并发评测") + `<div class="empty"><strong>加载失败</strong><p class="muted">${escapeHTML(err.message)}</p></div>`;
+    main.innerHTML = header("并发与延迟评测") + `<div class="empty"><strong>加载失败</strong><p class="muted">${escapeHTML(err.message)}</p></div>`;
     return;
   }
   if (gen !== state.generation) return;
@@ -217,22 +201,23 @@ export async function benchPage(gen, query, defaultsP, opts = {}) {
   const initialState = resolveInitialForm(defaults, readSavedDefaults());
   let currentActive = activeDoc && typeof activeDoc === "object" ? activeDoc : {};
   let currentRuns = Array.isArray(runsDoc?.runs) ? runsDoc.runs : [];
-  let selectedRunId = params.get("run") || currentActive.run_id || currentRuns[0]?.run_id || "";
+  const fallbackRun = currentRuns.find((run) => run?.status === "succeeded") || currentRuns[0];
+  let selectedRunId = params.get("run") || currentActive.run_id || fallbackRun?.run_id || "";
 
-  main.innerHTML = header("并发评测", "4 对象 × 并发梯度：延迟 / 吞吐 / 效果矩阵与口径限制") + `
+  main.innerHTML = header("并发与延迟评测", "4 对象 × 并发梯度：延迟 / 吞吐 / 效果矩阵与口径限制") + `
     <section class="panel" data-bench-active-panel></section>
+    <section class="panel" data-bench-detail-panel></section>
     <section class="panel" data-bench-form-panel>
       <div class="rowhead"><h2>运行参数（per-run）</h2><span class="muted">精排 / 异步写入仅作用于 Agent Memory</span></div>
       ${renderFormHtml(initialState, choices, allTargets)}
     </section>
-    <section class="panel" data-bench-runs-panel></section>
-    <section class="panel" data-bench-detail-panel></section>`;
+    <section class="panel" data-bench-runs-panel></section>`;
 
   function renderActive(payload) {
     const host = main.querySelector("[data-bench-active-panel]");
     if (!host) return;
     if (!payload || !payload.active) {
-      host.innerHTML = `<div class="rowhead"><h2>运行进度</h2>${payload?.stale ? statusBadge("stale") : ""}</div><p class="muted" data-bench-active-idle>当前没有运行中的并发评测。</p>`;
+      host.innerHTML = `<div class="rowhead"><h2>运行进度</h2>${payload?.stale ? statusBadge("stale") : ""}</div><p class="muted" data-bench-active-idle>当前没有运行中的并发与延迟评测。</p>`;
       return;
     }
     const totalObj = Number(payload.object_total) || 0;
@@ -320,21 +305,9 @@ export async function benchPage(gen, query, defaultsP, opts = {}) {
     const systems = summary?.systems && typeof summary.systems === "object" ? summary.systems : {};
     const targets = Array.isArray(summary?.targets) && summary.targets.length ? summary.targets : Object.keys(systems);
     const missing = Array.isArray(summary?.missing) ? summary.missing : [];
-    detail.innerHTML = `<div class="rowhead"><h2>运行详情</h2><span>${statusBadge(summary?.status)} <code>${escapeHTML(runId)}</code></span></div>
-      ${missing.length ? `<p class="formerror" data-bench-missing>缺失 summary：${escapeHTML(missing.map(systemLabel).join(", "))}</p>` : ""}
-      <div data-bench-chart-mount></div>
-      <div data-bench-effect-mount></div><div data-bench-resources-mount></div>
-      <div data-bench-caveats-mount></div>`;
+    detail.innerHTML = renderBenchReport({ runId, summary: summary || {}, effectDoc, systems, targets, missing });
     const chartHost = detail.querySelector("[data-bench-chart-mount]");
     if (chartHost) mountBenchChart(chartHost, summary || {});
-    const effectHost = detail.querySelector("[data-bench-effect-mount]");
-    if (effectHost) {
-      effectHost.innerHTML = `<div class="rowhead"><h2>效果指标矩阵</h2><span class="muted">${targets.length} 个对象</span></div>${renderEffectTable(effectDoc || summary, targets)}`;
-    }
-    const resourcesHost = detail.querySelector("[data-bench-resources-mount]");
-    if (resourcesHost) resourcesHost.innerHTML = renderResources(summary || {}, targets);
-    const caveatHost = detail.querySelector("[data-bench-caveats-mount]");
-    if (caveatHost) caveatHost.innerHTML = renderBenchCaveats(summary || {});
   }
 
   async function loadRun(runId) {
@@ -404,7 +377,7 @@ export async function benchPage(gen, query, defaultsP, opts = {}) {
       if (gen !== state.generation || !main.querySelector("[data-bench-form-panel]")) return;
       statusEl.dataset.httpStatus = "202";
       statusEl.textContent = `已触发评测：run ${created?.run_id || "已提交"}（HTTP 202）`;
-      notify(`已触发并发评测${created?.run_id ? `：${created.run_id}` : ""}`);
+      notify(`已触发并发与延迟评测${created?.run_id ? `：${created.run_id}` : ""}`);
       if (created?.run_id) selectedRunId = String(created.run_id);
       await Promise.all([
         refreshRuns(),
